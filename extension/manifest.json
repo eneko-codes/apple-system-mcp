@@ -1,0 +1,95 @@
+{
+  "manifest_version": "0.3",
+  "name": "apple-system-mcp",
+  "display_name": "System",
+  "version": "1.0.0",
+  "description": "Read processes, CPU, memory, network, volumes, sockets, battery, power adapter, power assertions, scheduled power events, thermal state and disk counters on this Mac, under the system's own field names",
+  "long_description": "A local MCP server written in Swift that reads the state of this Mac through the system's own interfaces: libproc and sysctl for processes, Mach for CPU and memory, the routing sysctl and getifaddrs for network interfaces, getfsstat for volumes, IOKit for power sources, power assertions, scheduled power events, thermal state and storage drivers, and ProcessInfo for the thermal state. It uses no third-party code.\n\nEvery field carries the name of the C structure member, sysctl name or dictionary key it was read from (pbsi_comm, pti_resident_size, ri_phys_footprint, free_count, ifi_ibytes, f_bavail, Current Capacity, AssertType), with the system's own value and unit. Nothing is computed: no percentage, no rate, no memory-in-use figure. Counters are cumulative, and every result holds the time of the reading (timestamp, mach_continuous_time, mach_timebase_info); a rate is the difference of two readings over the difference of their times. A process is always shown with its name beside its pid.\n\nsystem_get_overview gives the machine as a whole. system_list_processes and system_get_process read processes. system_list_connections finds which process owns a port. system_list_network, system_list_volumes and system_list_disks cover interfaces, volumes and storage drivers. system_get_battery, system_get_power_adapter, system_list_power_assertions, system_list_scheduled_power_events and system_get_thermal_state cover power and heat.\n\nEvery result is bounded. Listings come one page at a time, and a long command line one window at a time; when a result does not hold everything, its first lines say how much there is and the exact arguments that return the rest (limit and offset, or character_offset and max_characters). Every call is bounded: one that has not finished after 30 seconds is abandoned and answered with an error that says so.\n\nThe server runs as you, and macOS only lets an ordinary process read the CPU, memory, descriptors and sockets of processes owned by the same user. Other processes are still listed, without those fields. system_status reports the split.\n\nCommand-line arguments are returned only on request, because they can contain secrets. Authorization and cookie headers, passwords given with -u, in URLs, in query strings, in JSON and in assignments, flags and variables named for a secret, and well-known token formats are masked, on a best-effort basis that never guarantees a secret in another form is hidden. A process's environment is never read. The serial numbers of batteries and of the power adapter are withheld.\n\nThe server is not in the App Sandbox. Measured with only the sandbox on, proc_listallpids fails with error 1, so no process can be listed, and the descriptors, sockets and resource usage of other processes cannot be read either; the only way to let those calls through is an undocumented sandbox rule.\n\nEvery call is written to a log in ~/Library/Logs/codes.eneko.mcp, readable by your account only and kept for 90 days. A line holds the tool, its effect, the name and pid of each process touched, the outcome and the duration, and never an argument or a result.\n\nNothing is configured, no file contents are read, no network connection is made, and nothing is ever changed, stopped or signalled.\n\nNot affiliated with or endorsed by Apple Inc.",
+  "author": {
+    "name": "eneko-codes",
+    "url": "https://github.com/eneko-codes"
+  },
+  "homepage": "https://github.com/eneko-codes/apple-system-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eneko-codes/apple-system-mcp"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "keywords": [
+    "system",
+    "processes",
+    "power",
+    "thermal",
+    "macos"
+  ],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/apple-system-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/apple-system-mcp",
+      "args": [],
+      "env": {}
+    }
+  },
+  "tools": [
+    {
+      "name": "system_status",
+      "description": "Reports that this server is running and how many processes it can see and read."
+    },
+    {
+      "name": "system_get_overview",
+      "description": "The machine as a whole under sysctl, host_processor_info and host_statistics64 names: macOS version, boot time, chip, cores, per-core ticks, every vm_statistics64 field, swap, memory pressure level and load averages."
+    },
+    {
+      "name": "system_list_processes",
+      "description": "Lists processes one page at a time with pbsi_*, path, process and parent names, owner and raw pti_* and ri_* counters; sort by cpu_time, memory, name or pid. Counters are readable only for processes of the same user."
+    },
+    {
+      "name": "system_get_process",
+      "description": "Everything readable about one pid under its header names (pbi_*, pti_*, ri_*), process and parent names, working directory, descriptor count and a page of named child pids. Command-line arguments only on request, with likely secrets masked as well as can be done."
+    },
+    {
+      "name": "system_list_network",
+      "description": "Network interfaces one page at a time with every if_msghdr2 and 64-bit if_data64 field and the addresses. Totals are per interface, not per process."
+    },
+    {
+      "name": "system_list_volumes",
+      "description": "Mounted volumes one page at a time with every statfs field. System-internal volumes are hidden unless requested."
+    },
+    {
+      "name": "system_list_connections",
+      "description": "Open TCP and UDP sockets one page at a time under PROC_PIDFDSOCKETINFO names, with the owning pid and its process name. Only sockets of the same user's processes are visible."
+    },
+    {
+      "name": "system_get_battery",
+      "description": "What the Mac runs on and every key each battery or UPS publishes (IOPSGetPowerSourceDescription), the time-remaining estimate and the raw IOPMCopyBatteryInfo data. Serial numbers are withheld."
+    },
+    {
+      "name": "system_list_disks",
+      "description": "Statistics dictionary of each storage driver, one page at a time, named by BSD Name: cumulative bytes, operations and times."
+    },
+    {
+      "name": "system_get_power_adapter",
+      "description": "The attached AC power adapter as IOPSCopyExternalPowerAdapterDetails publishes it (watts, current, source); null when none. The serial number is withheld."
+    },
+    {
+      "name": "system_list_power_assertions",
+      "description": "Power assertions per process, with its name beside the pid, and the system-wide level of each assertion type, one page of processes at a time."
+    },
+    {
+      "name": "system_list_scheduled_power_events",
+      "description": "Scheduled wake, power-on, sleep, shutdown and restart events, one page at a time."
+    },
+    {
+      "name": "system_get_thermal_state",
+      "description": "The thermal state (ProcessInfo.thermalState), the raw thermal warning level and the CPU power limits."
+    }
+  ],
+  "compatibility": {
+    "claude_desktop": ">=0.10.0",
+    "platforms": [
+      "darwin"
+    ]
+  }
+}
