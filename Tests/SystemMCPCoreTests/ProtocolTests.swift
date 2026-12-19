@@ -28,20 +28,21 @@ struct ProtocolTests {
         try #require(try decode(line)["result"]?.objectValue)
     }
 
-    @Test("initialize names the server, its tools capability and its instructions")
-    func initializeDescribesServer() async throws {
+    @Test("server/discover names the server, its tools capability and its instructions")
+    func discoverDescribesServer() async throws {
         let reply = await handler().respond(
-            to: #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
+            to: #"{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#)
         let body = try result(reply)
-        #expect(body["serverInfo"]?.objectValue?["name"]?.stringValue == SystemMCPServer.name)
-        #expect(body["serverInfo"]?.objectValue?["version"]?.stringValue == SystemMCPServer.version)
+        let serverInfo = body["_meta"]?.objectValue?["io.modelcontextprotocol/serverInfo"]?.objectValue
+        #expect(serverInfo?["name"]?.stringValue == SystemMCPServer.name)
+        #expect(serverInfo?["version"]?.stringValue == SystemMCPServer.version)
         #expect(body["instructions"]?.stringValue == SystemMCPServer.instructions)
         #expect(body["capabilities"]?.objectValue?["tools"]?.objectValue?["listChanged"]?.boolValue == false)
     }
 
     @Test("tools/list returns every tool with its schema and read-only annotation")
     func toolsList() async throws {
-        let reply = await handler().respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        let reply = await handler().respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#)
         let tools = try #require(try result(reply)["tools"]?.arrayValue)
         #expect(tools.compactMap { $0.objectValue?["name"]?.stringValue } == ToolCatalog.all().map(\.name))
         for tool in tools {
@@ -55,7 +56,7 @@ struct ProtocolTests {
     @Test("tools/call returns the tool's text as one text content item")
     func toolsCall() async throws {
         let reply = await handler().respond(
-            to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"system_status","arguments":{}}}"#)
+            to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"system_status","arguments":{}}}"#)
         let body = try result(reply)
         #expect(body["isError"]?.boolValue == false)
         let content = try #require(body["content"]?.arrayValue?.first?.objectValue)
@@ -63,19 +64,18 @@ struct ProtocolTests {
         #expect(content["text"]?.stringValue?.contains("\"version\":\"\(SystemMCPServer.version)\"") == true)
     }
 
-    @Test("An unknown tool is a tool error, not a protocol error")
-    func unknownToolIsToolError() async throws {
+    @Test("An unknown tool is the protocol error the specification names, not a tool result")
+    func unknownToolIsProtocolError() async throws {
         let reply = await handler().respond(
-            to: #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}}"#)
-        #expect(try decode(reply)["error"] == nil)
-        #expect(try result(reply)["isError"]?.boolValue == true)
+            to: #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"nope"}}"#)
+        #expect(try decode(reply)["error"]?.objectValue?["code"] == -32602)
     }
 
     @Test("A reply is a single line however many lines the text has")
     func replyIsOneLine() async throws {
         let reply = try #require(
             await handler().respond(
-                to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"system_status"}}"#))
+                to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"system_status"}}"#))
         #expect(!reply.contains("\n"))
         #expect(try result(reply)["content"] != nil)
     }
@@ -98,8 +98,8 @@ struct ProtocolTests {
 
         let collected = Collected()
         let input = AsyncStream<String> { continuation in
-            continuation.yield(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"system_list_processes"}}"#)
-            continuation.yield(#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#)
+            continuation.yield(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"system_list_processes"}}"#)
+            continuation.yield(#"{"jsonrpc":"2.0","id":2,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#)
             continuation.finish()
         }
         await serve(
@@ -118,7 +118,7 @@ struct ProtocolTests {
         }
         let logged = Collected()
         let reply = await handler(source: source, log: { logged.add($0) }).respond(
-            to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"system_get_process","arguments":{"pid":10,"include_arguments":true}}}"#)
+            to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"system_get_process","arguments":{"pid":10,"include_arguments":true}}}"#)
         #expect(try result(reply)["isError"]?.boolValue == false)
         let line = try #require(logged.all.first)
         #expect(logged.all.count == 1)
