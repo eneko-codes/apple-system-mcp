@@ -28,7 +28,7 @@ struct ProtocolTests {
         try #require(try decode(line)["result"]?.objectValue)
     }
 
-    @Test("server/discover names the server, its tools capability and its instructions")
+    @Test("server/discover names the server, and its tools capability")
     func discoverDescribesServer() async throws {
         let reply = await handler().respond(
             to: #"{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#)
@@ -36,7 +36,7 @@ struct ProtocolTests {
         let serverInfo = body["_meta"]?.objectValue?["io.modelcontextprotocol/serverInfo"]?.objectValue
         #expect(serverInfo?["name"]?.stringValue == SystemMCPServer.name)
         #expect(serverInfo?["version"]?.stringValue == SystemMCPServer.version)
-        #expect(body["instructions"]?.stringValue == SystemMCPServer.instructions)
+        #expect(body["instructions"] == nil)
         #expect(body["capabilities"]?.objectValue?["tools"]?.objectValue?["listChanged"]?.boolValue == false)
     }
 

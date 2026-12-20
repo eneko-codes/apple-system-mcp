@@ -39,51 +39,51 @@
     },
     {
       "name": "system_get_overview",
-      "description": "The machine as a whole under sysctl, host_processor_info and host_statistics64 names: macOS version, boot time, chip, cores, per-core ticks, every vm_statistics64 field, swap, memory pressure level and load averages."
+      "description": "Reads the machine as a whole: macOS version, boot time, chip, CPU ticks, memory statistics, swap, memory pressure and load averages."
     },
     {
       "name": "system_list_processes",
-      "description": "Lists processes one page at a time with pbsi_*, path, process and parent names, owner and raw pti_* and ri_* counters; sort by cpu_time, memory, name or pid. Counters are readable only for processes of the same user."
+      "description": "Lists running processes with their owners, paths and raw CPU and memory counters."
     },
     {
       "name": "system_get_process",
-      "description": "Everything readable about one pid under its header names (pbi_*, pti_*, ri_*), process and parent names, working directory, descriptor count and a page of named child pids. Command-line arguments only on request, with likely secrets masked as well as can be done."
+      "description": "Reads one process by pid: its fields, path, working directory, open descriptors, child processes and, on request, its command-line arguments."
     },
     {
       "name": "system_list_network",
-      "description": "Network interfaces one page at a time with every if_msghdr2 and 64-bit if_data64 field and the addresses. Totals are per interface, not per process."
+      "description": "Lists network interfaces with their addresses and cumulative traffic counters."
     },
     {
       "name": "system_list_volumes",
-      "description": "Mounted volumes one page at a time with every statfs field. System-internal volumes are hidden unless requested."
+      "description": "Lists mounted volumes with their sizes and free space."
     },
     {
       "name": "system_list_connections",
-      "description": "Open TCP and UDP sockets one page at a time under PROC_PIDFDSOCKETINFO names, with the owning pid and its process name. Only sockets of the same user's processes are visible."
+      "description": "Lists open TCP and UDP sockets with the process that owns each."
     },
     {
       "name": "system_get_battery",
-      "description": "What the Mac runs on and every key each battery or UPS publishes (IOPSGetPowerSourceDescription), the time-remaining estimate and the raw IOPMCopyBatteryInfo data. Serial numbers are withheld."
+      "description": "Reads the power sources: what the Mac runs on, battery charge and health, and the time remaining."
     },
     {
       "name": "system_list_disk_io_statistics",
-      "description": "Statistics dictionary of each storage driver, one page at a time, named by BSD Name: cumulative bytes, operations and times."
+      "description": "Reads the cumulative I/O counters of each storage drive."
     },
     {
       "name": "system_get_power_adapter",
-      "description": "The attached AC power adapter as IOPSCopyExternalPowerAdapterDetails publishes it (watts, current, source); null when none. The serial number is withheld."
+      "description": "Reads the attached AC power adapter."
     },
     {
       "name": "system_list_power_assertions",
-      "description": "Power assertions per process, with its name beside the pid, and the system-wide level of each assertion type, one page of processes at a time."
+      "description": "Lists the power assertions that keep this Mac or its display awake, by process."
     },
     {
       "name": "system_list_scheduled_power_events",
-      "description": "Scheduled wake, power-on, sleep, shutdown and restart events, one page at a time."
+      "description": "Lists the scheduled wake, power-on, sleep, shutdown and restart events."
     },
     {
       "name": "system_get_thermal_state",
-      "description": "The thermal state (ProcessInfo.thermalState), the raw thermal warning level and the CPU power limits."
+      "description": "Reads the thermal state and the CPU power limits."
     }
   ],
   "compatibility": {
