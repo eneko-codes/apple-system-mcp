@@ -30,7 +30,7 @@ Every result holds `timestamp`, `mach_continuous_time` and `mach_timebase_info`.
 | `system_list_power_assertions` | `IOPMCopyAssertionsByProcess` and `IOPMCopyAssertionsStatus`, each process with its name; filter `pid`. |
 | `system_list_scheduled_power_events` | `IOPMCopyScheduledPowerEvents`: time, app and type of each event. |
 | `system_get_thermal_state` | `ProcessInfo.thermalState`, `IOPMGetThermalWarningLevel` and `IOPMCopyCPUPowerStatus`. |
-| `system_list_disks` | The `Statistics` dictionary of each `IOBlockStorageDriver`, named by its BSD Name. |
+| `system_list_disk_io_statistics` | The `Statistics` dictionary of each `IOBlockStorageDriver`, named by its BSD Name. |
 
 Every tool only reads, and each is its own permission switch in Claude. Listings come in pages (`limit`, `offset`) and say before the data how much they left out. Serial numbers of batteries and of the power adapter are withheld: any key whose name contains "serial" is left out of those readings.
 

@@ -10,7 +10,7 @@ public enum ToolCatalog {
     public static let volumesName = "system_list_volumes"
     public static let connectionsName = "system_list_connections"
     public static let batteryName = "system_get_battery"
-    public static let disksName = "system_list_disks"
+    public static let disksName = "system_list_disk_io_statistics"
     public static let adapterName = "system_get_power_adapter"
     public static let assertionsName = "system_list_power_assertions"
     public static let eventsName = "system_list_scheduled_power_events"
