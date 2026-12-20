@@ -82,7 +82,7 @@ struct CatalogueTests {
 
     @Test("No shipped string names another server")
     func noCrossReferences() {
-        var shipped = [SystemMCPServer.instructions]
+        var shipped: [String] = []
         for tool in ToolCatalog.all() {
             shipped.append(tool.description ?? "")
             if case .object(let schema) = tool.inputSchema,

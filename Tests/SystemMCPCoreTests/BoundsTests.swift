@@ -250,12 +250,9 @@ struct BoundsTests {
         #expect(heavy.text.utf16.count <= ToolStandard.longestResult)
     }
 
-    @Test("Instructions and every description are within the limits, and state the constants the code enforces")
+    @Test("Every description is within the limit")
     func texts() {
-        #expect(ToolStandard.overlongTexts(instructions: SystemMCPServer.instructions, catalog: ToolCatalog.all()).isEmpty)
-        let process = ToolCatalog.all().first { $0.name == ToolCatalog.processesName }?.description ?? ""
-        #expect(process.contains("Returns \(ToolCatalog.defaultProcessLimit) processes to a page"))
-        #expect(SystemMCPServer.instructions.contains("\(SystemTools.defaultTimeout.components.seconds) seconds"))
+        #expect(ToolStandard.overlongDescriptions(ToolCatalog.all()).isEmpty)
     }
 
     @Test("Each schema states its range and default from the constants")

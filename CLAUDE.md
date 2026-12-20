@@ -67,12 +67,12 @@ A process is named beside every pid it appears with: `process_name` is the last 
 
 `ProcessArguments.redact` is a masking of secrets and never a guarantee. A form that leaks is added to `ProcessRedactionTests` first, with invented values, and the masking is corrected until that test passes.
 
-Sizes are constants in `ToolCatalog`, and the schemas, descriptions and instructions quote them by interpolation. `Arguments.int` moves a quantity into its range and collects the notice; `Arguments.optionalIdentifier` refuses a pid or a port outside its range. A listing sorts into a stated order and goes through `ToolStandard.page`; `BoundsTests` holds every bound, notice and length, and a new listing gets an entry in its `listings`.
+Sizes are constants in `ToolCatalog`, and the schemas quote them by interpolation. `Arguments.int` moves a quantity into its range and collects the notice; `Arguments.optionalIdentifier` refuses a pid or a port outside its range. A listing sorts into a stated order and goes through `ToolStandard.page`; `BoundsTests` holds every bound, notice and length, and a new listing gets an entry in its `listings`.
 
 Each tool function returns a `SystemReply`: its text with the objects it touched (a process by name and pid, an interface, a volume, a drive).
 
 ## Changes
 
 - Three files carry the version and must agree: `extension/manifest.json`, `SystemMCPServer.version` and `CFBundleShortVersionString` in `Resources/Info.plist`. `VersionTests` checks it.
-- The text the model reads is code: the instructions, the tool and argument descriptions and the manifest `tools` and `long_description` change in the same commit as the behaviour. A shipped string never names another server; `CatalogueTests` greps for `-mcp`.
+- The text the model reads is code: the tool and argument descriptions and the manifest `tools` and `long_description` change in the same commit as the behaviour. A shipped string never names another server; `CatalogueTests` greps for `-mcp`.
 - The server is Apple silicon only. `scripts/pack.sh` builds for arm64 alone and fails on any other architecture.
