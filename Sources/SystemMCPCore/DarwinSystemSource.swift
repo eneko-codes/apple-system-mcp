@@ -41,13 +41,18 @@ public struct DarwinSystemSource: SystemSource {
         return record
     }
 
-    public func childProcessIdentifiers(of pid: Int32) -> [Int32] {
+    public func childProcessIdentifiers(of pid: Int32) throws -> [Int32] {
         let counted = proc_listchildpids(pid, nil, 0)
-        guard counted > 0 else { return [] }
+        guard counted > 0 else {
+            throw SystemSourceError.callFailed(function: "proc_listchildpids", code: errno)
+        }
         let capacity = Int(counted) + 16
         var children = [pid_t](repeating: 0, count: capacity)
+        errno = 0
         let filled = proc_listchildpids(pid, &children, Int32(capacity * MemoryLayout<pid_t>.size))
-        guard filled > 0 else { return [] }
+        guard filled > 0 || errno == 0 else {
+            throw SystemSourceError.callFailed(function: "proc_listchildpids", code: errno)
+        }
         return Array(children.prefix(Int(filled))).filter { $0 > 0 }
     }
 
@@ -69,6 +74,8 @@ public struct DarwinSystemSource: SystemSource {
         else { return nil }
         return String(cString: name)
     }
+
+    public func ownUserID() -> UInt32 { geteuid() }
 
     public func processName(pid: Int32) -> String? {
         if let path = executablePath(of: pid) {

@@ -29,7 +29,10 @@ struct DarwinSelfTests {
 
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
-        let ticks = (after["ri_user_time"]?.intValue ?? 0) - (before["ri_user_time"]?.intValue ?? 0)
+        func processorTime(_ record: Record) -> Int {
+            (record["ri_user_time"]?.intValue ?? 0) + (record["ri_system_time"]?.intValue ?? 0)
+        }
+        let ticks = processorTime(after) - processorTime(before)
         let nanoseconds = ticks * Int(timebase.numer) / Int(timebase.denom)
         #expect(nanoseconds >= 250_000_000, "\(nanoseconds) ns for 300 ms of CPU")
     }
@@ -41,6 +44,36 @@ struct DarwinSelfTests {
         let timebase = try #require(reading["mach_timebase_info"]?.objectValue)
         #expect((timebase["denom"]?.intValue ?? 0) > 0)
         #expect(reading["timestamp"]?.stringValue?.hasPrefix("20") == true)
+    }
+
+    @Test("The test process has no children, and that is not an error")
+    func ownChildren() throws {
+        #expect(try source.childProcessIdentifiers(of: getpid()).isEmpty)
+    }
+
+    @Test("Every unit and meaning is given for a member the system structures really have")
+    func guideNamesRealMembers() {
+        let structures: [Record] = [
+            NativeFields.record(of: proc_bsdinfo()), NativeFields.record(of: proc_bsdshortinfo()),
+            NativeFields.record(of: proc_taskinfo()), NativeFields.record(of: rusage_info_v6()),
+            NativeFields.record(of: vm_statistics64()), NativeFields.record(of: xsw_usage()),
+            NativeFields.record(of: if_msghdr2()), NativeFields.record(of: if_data64()),
+            NativeFields.record(of: statfs()),
+        ]
+        let members = Set(structures.flatMap(\.keys))
+        let prefixes = ["pbi_", "pbsi_", "pti_", "ri_", "xsu_", "ifi_", "ifm_", "f_"]
+        let named = Set(FieldGuide.unitsByField.keys).union(FieldGuide.meaningsByField.keys)
+        let structured = named.filter { name in
+            prefixes.contains(where: name.hasPrefix)
+                || (name.hasSuffix("_count") && name != "PROC_PIDLISTFDS_count")
+        }
+        #expect(structured.count > 40)
+        #expect(structured.subtracting(members).isEmpty, "\(structured.subtracting(members))")
+        let statistics = Set(NativeFields.record(of: vm_statistics64()).keys)
+        let events: Set<String> = ["faults", "cow_faults", "lookups", "hits", "phantom_ghosts_found", "phantom_ghosts_added"]
+        #expect(statistics.subtracting(events).subtracting(FieldGuide.unitsByField.keys).isEmpty)
+        let measured = members.filter { ($0.hasPrefix("ri_") || $0.hasPrefix("pti_")) && $0.contains("time") }
+        #expect(measured.subtracting(FieldGuide.unitsByField.keys).isEmpty, "\(measured)")
     }
 
     @Test("A pid that cannot exist is reported as gone, not as an error")

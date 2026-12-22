@@ -13,23 +13,23 @@ extension DarwinSystemSource {
         record["kern.boottime"] = .string(
             NativeFields.timestamp(
                 Date(timeIntervalSince1970: TimeInterval(boot.tv_sec) + TimeInterval(boot.tv_usec) / 1_000_000)))
-        record["machdep.cpu.brand_string"] = (try? SystemCalls.sysctlString("machdep.cpu.brand_string")).map(Value.string) ?? .null
+        record["machdep.cpu.brand_string"] = .orFailure {
+            .string(try SystemCalls.sysctlString("machdep.cpu.brand_string"))
+        }
         record["hw.logicalcpu"] = .int(Int(try SystemCalls.sysctlInteger("hw.logicalcpu") as Int32))
         record["hw.memsize"] = NativeFields.integerValue(try SystemCalls.sysctlInteger("hw.memsize") as UInt64)
-        var levels: [Value] = []
-        if let count: Int32 = try? SystemCalls.sysctlInteger("hw.nperflevels") {
-            for level in 0..<count {
-                var entry: Record = [:]
-                if let name = try? SystemCalls.sysctlString("hw.perflevel\(level).name") {
-                    entry["hw.perflevel\(level).name"] = .string(name)
-                }
-                if let cores: Int32 = try? SystemCalls.sysctlInteger("hw.perflevel\(level).logicalcpu") {
-                    entry["hw.perflevel\(level).logicalcpu"] = .int(Int(cores))
-                }
-                levels.append(.object(entry))
-            }
+        record["hw.perflevel"] = .orFailure {
+            let count: Int32 = try SystemCalls.sysctlInteger("hw.nperflevels")
+            return .array(
+                try (0..<count).map { level in
+                    let name = "hw.perflevel\(level).name"
+                    let cores = "hw.perflevel\(level).logicalcpu"
+                    return .object([
+                        name: .string(try SystemCalls.sysctlString(name)),
+                        cores: .int(Int(try SystemCalls.sysctlInteger(cores) as Int32)),
+                    ])
+                })
         }
-        record["hw.perflevel"] = .array(levels)
         record["host_processor_info"] = .array(try coreTicks())
         record["host_statistics64"] = .object(try virtualMemory())
         var pageSize: vm_size_t = 0
@@ -40,11 +40,16 @@ extension DarwinSystemSource {
         record["host_page_size"] = .int(Int(pageSize))
         let usage = try SystemCalls.sysctlStructure("vm.swapusage", initial: xsw_usage())
         record["vm.swapusage"] = .object(NativeFields.record(of: usage))
-        if let level: Int32 = try? SystemCalls.sysctlInteger("kern.memorystatus_vm_pressure_level") {
-            record["kern.memorystatus_vm_pressure_level"] = .int(Int(level))
+        record["kern.memorystatus_vm_pressure_level"] = .orFailure {
+            .int(Int(try SystemCalls.sysctlInteger("kern.memorystatus_vm_pressure_level") as Int32))
         }
-        var averages = [Double](repeating: 0, count: 3)
-        if getloadavg(&averages, 3) == 3 { record["getloadavg"] = .array(averages.map(Value.double)) }
+        record["getloadavg"] = .orFailure {
+            var averages = [Double](repeating: 0, count: 3)
+            guard getloadavg(&averages, 3) == 3 else {
+                throw SystemSourceError.callFailed(function: "getloadavg", code: -1)
+            }
+            return .array(averages.map(Value.double))
+        }
         return record
     }
 
@@ -93,7 +98,7 @@ extension DarwinSystemSource {
     }
 
     public func networkInterfaces() throws -> [Record] {
-        let addresses = interfaceAddresses()
+        let addresses = try interfaceAddresses()
         var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
         var length = 0
         guard sysctl(&mib, UInt32(mib.count), nil, &length, nil, 0) == 0, length > 0 else {
@@ -145,13 +150,15 @@ extension DarwinSystemSource {
         return entry.ifmd_data
     }
 
-    private func interfaceAddresses() -> [String: [String]] {
+    private func interfaceAddresses() throws -> [String: [String]] {
         var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return [:] }
+        guard getifaddrs(&list) == 0 else {
+            throw SystemSourceError.callFailed(function: "getifaddrs", code: errno)
+        }
         defer { freeifaddrs(list) }
 
         var byName: [String: [String]] = [:]
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        var cursor: UnsafeMutablePointer<ifaddrs>? = list
         while let entry = cursor {
             defer { cursor = entry.pointee.ifa_next }
             guard let address = entry.pointee.ifa_addr,

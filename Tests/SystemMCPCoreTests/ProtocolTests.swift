@@ -118,13 +118,13 @@ struct ProtocolTests {
         }
         let logged = Collected()
         let reply = await handler(source: source, log: { logged.add($0) }).respond(
-            to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"system_get_process","arguments":{"pid":10,"include_arguments":true}}}"#)
+            to: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"system_get_process_arguments","arguments":{"pid":10,"max_characters":500}}}"#)
         #expect(try result(reply)["isError"]?.boolValue == false)
         let line = try #require(logged.all.first)
         #expect(logged.all.count == 1)
-        #expect(line.contains(#""tool":"system_get_process""#) && line.contains(#""effect":"read""#))
+        #expect(line.contains(#""tool":"system_get_process_arguments""#) && line.contains(#""effect":"read""#))
         #expect(line.contains(#""name":"alpha""#) && line.contains(#""identifier":"10""#))
-        for text in ["include_arguments", "invented-visible-text", "invented-secret-text", "--token"] {
+        for text in ["max_characters", "invented-visible-text", "invented-secret-text", "--token"] {
             #expect(!line.contains(text), "\(text)")
         }
     }

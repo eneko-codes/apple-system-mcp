@@ -205,13 +205,13 @@ struct BoundsTests {
         ["/Applications/alpha"] + (0..<800).map { "--invented-option-\($0)=value-\($0)" }
 
     private func argumentWindow(_ text: String) throws -> String {
-        let heading = try #require(text.range(of: "the environment is never read):\n"))
+        let heading = try #require(text.range(of: "a secret in an unusual form may still show):\n"))
         return String(text[heading.upperBound...])
     }
 
     private func arguments(_ extra: [String: Value] = [:], of list: [String] = manyArguments) async -> ToolResult {
         await call(
-            ToolCatalog.processName, ["pid": 10, "include_arguments": true].merging(extra) { _, new in new },
+            ToolCatalog.processArgumentsName, ["pid": 10].merging(extra) { _, new in new },
             source: Self.parent(arguments: list))
     }
 
@@ -263,21 +263,15 @@ struct BoundsTests {
         #expect(limit["default"]?.intValue == ToolCatalog.defaultConnectionLimit)
     }
 
-    @Test("The longest page of child pids, with the widest argument window, still fits a result and says where it stops", arguments: [false, true])
-    func largestChildPage(withArguments: Bool) async {
+    @Test("The longest page of child pids still fits a result and says where it stops")
+    func largestChildPage() async {
         let high = ToolCatalog.childLimitRange.upperBound
         let source = FakeSystemSource {
             $0.processes = (0..<(high + 50)).map { Sample.process(pid: 1000 + $0, name: String(repeating: "c", count: 60) + "\($0)", parent: 10) }
             $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "pbi_comm": "parent"]
             $0.children[10] = (0..<(high + 50)).map { Int32(1000 + $0) }
-            $0.argumentsByPID[10] = Self.manyArguments
         }
-        var arguments: [String: Value] = ["pid": 10, "limit": .int(high)]
-        if withArguments {
-            arguments["include_arguments"] = true
-            arguments["max_characters"] = .int(ToolCatalog.maxCharactersRange.upperBound)
-        }
-        let result = await call(ToolCatalog.processName, arguments, source: source)
+        let result = await call(ToolCatalog.processName, ["pid": 10, "limit": .int(high)], source: source)
         #expect(result.text.utf16.count <= ToolStandard.longestResult, "\(result.text.utf16.count)")
         #expect(!result.text.contains("Cut at"))
         #expect(result.text.contains("Showing 1–\(high) of \(high + 50) child pids. Pass offset=\(high) for the next page."))

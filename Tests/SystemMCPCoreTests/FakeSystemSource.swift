@@ -48,9 +48,10 @@ final class FakeSystemSource: SystemSource {
     }
 
     func processDetail(pid: Int32) throws -> Record? { state.withLock { $0.details[pid] } }
-    func childProcessIdentifiers(of pid: Int32) -> [Int32] { state.withLock { $0.children[pid] ?? [] } }
+    func childProcessIdentifiers(of pid: Int32) throws -> [Int32] { state.withLock { $0.children[pid] ?? [] } }
     func arguments(pid: Int32) throws -> [String]? { state.withLock { $0.argumentsByPID[pid] } }
     func userName(userID: UInt32) -> String? { state.withLock { $0.userNames[userID] } }
+    func ownUserID() -> UInt32 { 501 }
     func processName(pid: Int32) -> String? {
         state.withLock { state in
             let row = state.processes.first { $0[Field.pid]?.intValue == Int(pid) } ?? state.details[pid]
@@ -99,9 +100,10 @@ enum Sample {
         return record
     }
 
-    static func volume(_ mountPoint: String, fileSystem: String = "apfs") -> Record {
+    static func volume(_ mountPoint: String, flags: Int32 = MNT_LOCAL) -> Record {
         [
-            Field.mountPoint: .string(mountPoint), Field.fileSystemType: .string(fileSystem),
+            Field.mountPoint: .string(mountPoint), Field.mountFlags: .int(Int(flags)),
+            "f_fstypename": "apfs",
             "f_mntfromname": .string("/dev/disk-test"), "f_bsize": .int(4096),
             "f_blocks": .int(1_000_000), "f_bavail": .int(250_000),
         ]
