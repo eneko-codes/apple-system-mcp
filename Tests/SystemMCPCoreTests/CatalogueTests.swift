@@ -94,7 +94,7 @@ struct CatalogueTests {
             }
         }
         shipped.append(ToolError.processNotFound(pid: 1).message)
-        shipped.append(ToolError.argumentsWithheld(pid: 1, name: "f", owner: "user").message)
+        shipped.append(ToolError.argumentsUnreadable(pid: 1, name: "f", reason: "r").message)
         shipped.append(ToolError.systemFailure(function: "f", code: 1).message)
         for text in shipped {
             #expect(!text.contains("-mcp"), "a shipped string names another server")

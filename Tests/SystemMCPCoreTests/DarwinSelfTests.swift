@@ -29,7 +29,10 @@ struct DarwinSelfTests {
 
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
-        let ticks = (after["ri_user_time"]?.intValue ?? 0) - (before["ri_user_time"]?.intValue ?? 0)
+        func processorTime(_ record: Record) -> Int {
+            (record["ri_user_time"]?.intValue ?? 0) + (record["ri_system_time"]?.intValue ?? 0)
+        }
+        let ticks = processorTime(after) - processorTime(before)
         let nanoseconds = ticks * Int(timebase.numer) / Int(timebase.denom)
         #expect(nanoseconds >= 250_000_000, "\(nanoseconds) ns for 300 ms of CPU")
     }
@@ -66,6 +69,9 @@ struct DarwinSelfTests {
         }
         #expect(structured.count > 40)
         #expect(structured.subtracting(members).isEmpty, "\(structured.subtracting(members))")
+        let statistics = Set(NativeFields.record(of: vm_statistics64()).keys)
+        let events: Set<String> = ["faults", "cow_faults", "lookups", "hits", "phantom_ghosts_found", "phantom_ghosts_added"]
+        #expect(statistics.subtracting(events).subtracting(FieldGuide.unitsByField.keys).isEmpty)
         let measured = members.filter { ($0.hasPrefix("ri_") || $0.hasPrefix("pti_")) && $0.contains("time") }
         #expect(measured.subtracting(FieldGuide.unitsByField.keys).isEmpty, "\(measured)")
     }

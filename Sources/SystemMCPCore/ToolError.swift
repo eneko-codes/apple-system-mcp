@@ -5,7 +5,7 @@ public enum ToolError: Error, Equatable {
     case badArgument(name: String, reason: String)
     case unknownTool(String)
     case processNotFound(pid: Int32)
-    case argumentsWithheld(pid: Int32, name: String, owner: String)
+    case argumentsUnreadable(pid: Int32, name: String, reason: String)
     case systemFailure(function: String, code: Int32)
     case timedOut(seconds: Int)
     case unknownArgument(name: String, tool: String, taken: [String])
@@ -13,7 +13,7 @@ public enum ToolError: Error, Equatable {
     public var objects: [TouchedObject] {
         switch self {
         case .processNotFound(let pid): return [TouchedObject(name: "pid \(pid)", identifier: String(pid))]
-        case .argumentsWithheld(let pid, let name, _):
+        case .argumentsUnreadable(let pid, let name, _):
             return [TouchedObject(name: name, identifier: String(pid))]
         default: return []
         }
@@ -27,7 +27,7 @@ public enum ToolError: Error, Equatable {
                 server only reads, so nothing was changed.
 
                 A system call may be waiting on something that is not answering. Try again, \
-                with a narrower filter; system_status says whether the server still answers \
+                with a narrower filter if the tool takes one; system_status says whether the server still answers \
                 at all.
                 """
 
@@ -52,8 +52,8 @@ public enum ToolError: Error, Equatable {
                 since system_list_processes listed it. List again and use the pid it shows now.
                 """
 
-        case .argumentsWithheld(let pid, let name, let owner):
-            return SystemTools.unreadable("the arguments", of: "\(name) (pid \(pid))", ownedBy: owner)
+        case .argumentsUnreadable(_, _, let reason):
+            return "\(reason) system_get_process still reads its path and owner."
 
         case .systemFailure(let function, let code):
             return """

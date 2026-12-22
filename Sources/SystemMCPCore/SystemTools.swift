@@ -111,8 +111,11 @@ public struct SystemTools: ToolHandler {
         "\(count) of \(total) processes belong to other users or to the system; macOS gives an ordinary process none of their pti_* and ri_* counters or sockets, so those fields are absent."
     }
 
-    static func unreadable(_ what: String, of process: String, ownedBy owner: String) -> String {
-        "macOS did not let this server read \(what) of \(process), owned by \(owner): it gives them only for processes of the same user."
+    func unreadable(_ what: String, of process: Record, pid: Int) -> String {
+        let subject = "macOS did not let this server read \(what) of \(Self.name(of: process)) (pid \(pid)), owned by \(ownerName(of: process))"
+        return userID(of: process) == source.ownUserID()
+            ? "\(subject): it may be exiting."
+            : "\(subject): it gives them only for processes of the same user."
     }
 
     static func criteria(_ given: KeyValuePairs<String, String?>) -> String {
@@ -120,9 +123,12 @@ public struct SystemTools: ToolHandler {
             .joined(separator: ", ")
     }
 
+    private func userID(of process: Record) -> UInt32 {
+        UInt32(truncatingIfNeeded: process[Field.userID]?.intValue ?? process["pbi_uid"]?.intValue ?? -1)
+    }
+
     func ownerName(of process: Record) -> String {
-        let userID = UInt32(
-            truncatingIfNeeded: process[Field.userID]?.intValue ?? process["pbi_uid"]?.intValue ?? -1)
+        let userID = userID(of: process)
         return source.userName(userID: userID) ?? "uid \(userID)"
     }
 

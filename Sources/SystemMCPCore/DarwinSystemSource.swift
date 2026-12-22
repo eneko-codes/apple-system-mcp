@@ -75,6 +75,8 @@ public struct DarwinSystemSource: SystemSource {
         return String(cString: name)
     }
 
+    public func ownUserID() -> UInt32 { geteuid() }
+
     public func processName(pid: Int32) -> String? {
         if let path = executablePath(of: pid) {
             let last = URL(fileURLWithPath: path).lastPathComponent

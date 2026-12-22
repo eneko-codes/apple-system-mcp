@@ -155,4 +155,46 @@ struct ResultsTests {
         #expect(result.text.contains("launchd (pid 1), owned by root"))
         #expect(result.objects == [TouchedObject(name: "launchd", identifier: "1")])
     }
+
+    @Test("Your own process that gives no arguments is not blamed on permissions")
+    func ownExitingProcess() async {
+        let source = FakeSystemSource { $0.details[10] = ["pbsi_pid": 10, "pbsi_uid": 501, "pbsi_comm": "alpha"] }
+        for tool in [ToolCatalog.processArgumentsName, ToolCatalog.processName] {
+            let result = await call(tool, ["pid": 10], source: source)
+            #expect(result.text.contains("it may be exiting"), "\(tool)")
+            #expect(!result.text.contains("same user"), "\(tool)")
+        }
+    }
+
+    @Test("Withheld arguments say what to do instead")
+    func withheldArgumentsNextStep() async {
+        let result = await call(ToolCatalog.processArgumentsName, ["pid": 1], source: machine)
+        #expect(result.text.contains("system_get_process still reads its path and owner"))
+    }
+
+    @Test("Flag words cover every bit, and an unknown bit is shown as one")
+    func everyFlagBit() {
+        #expect(FieldGuide.meaningsByField["pbi_flags"]?(0x40) == "has a control terminal device")
+        #expect(FieldGuide.meaningsByField["pbi_flags"]?(0x600) == "to be terminated if resources run out")
+        #expect(FieldGuide.meaningsByField["ifm_flags"]?(0x1 | 0x10000) == "up, other bits 0x10000")
+        #expect(FieldGuide.meaningsByField["f_flags"]?(0) == nil)
+    }
+
+    @Test("A very long page of children shrinks and says so instead of losing the data")
+    func wideChildren() async {
+        let source = FakeSystemSource {
+            $0.processes = (0..<400).map { Sample.process(pid: 1000 + $0, name: String(repeating: "c", count: 120)) }
+            $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "ri_phys_footprint": 1]
+            $0.children[10] = (0..<400).map { Int32(1000 + $0) }
+        }
+        let result = await call(ToolCatalog.processName, ["pid": 10, "limit": 400], source: source)
+        #expect(result.text.utf16.count <= ToolStandard.longestResult)
+        #expect(result.text.contains("Showing 1–200 of 400 child pids. Pass offset=200"))
+        #expect(result.json["proc_listchildpids"]?.arrayValue?.count == 200)
+    }
+
+    @Test("The time-out error advises a filter without assuming the tool has one")
+    func timeoutAdvice() {
+        #expect(ToolError.timedOut(seconds: 30).message.contains("if the tool takes one"))
+    }
 }

@@ -8,6 +8,7 @@ public protocol SystemSource: Sendable {
     func childProcessIdentifiers(of pid: Int32) throws -> [Int32]
     func arguments(pid: Int32) throws -> [String]?
     func userName(userID: UInt32) -> String?
+    func ownUserID() -> UInt32
     func processName(pid: Int32) -> String?
 
     func machine() throws -> Record

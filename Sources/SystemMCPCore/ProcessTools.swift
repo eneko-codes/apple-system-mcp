@@ -35,7 +35,7 @@ extension ToolCatalog {
         Tool(
             name: processName,
             title: "Inspect one process",
-            description: "Reads one process: its owner, path, working directory, resource counters, number of open descriptors and child processes.",
+            description: "Reads one process in detail, with its child processes.",
             inputSchema: Schema.object(
                 properties: [
                     "pid": Schema.integer("Process id.", range: pidRange),
@@ -180,27 +180,25 @@ extension SystemTools {
         var notices = arguments.notices
         if detail[Field.footprint] == nil {
             notices.append(
-                Self.unreadable(
+                unreadable(
                     "the working directory, open descriptors and pbi_*, pti_* and ri_* fields",
-                    of: "\(name) (pid \(pid))", ownedBy: owner))
+                    of: detail, pid: Int(pid)))
         }
-        if let position = Notice.page(
-            offset: children.offset, count: min(children.limit, max(allChildren.count - children.offset, 0)),
-            total: allChildren.count, things: "child pids")
-        {
-            notices.append(position)
+        let text = ToolStandard.page(
+            of: allChildren, limit: children.limit, offset: children.offset, things: "child pids",
+            notices: notices
+        ) { page in
+            render(reading, detail.merging([
+                "proc_listchildpids": .array(
+                    page.map { child in
+                        .object([
+                            "pid": .int(Int(child)),
+                            Field.processName: source.processName(pid: child).map(Value.string) ?? .null,
+                        ])
+                    })
+            ]) { current, _ in current })
         }
-        detail["proc_listchildpids"] = .array(
-            allChildren.dropFirst(children.offset).prefix(children.limit).map { child in
-                .object([
-                    "pid": .int(Int(child)),
-                    Field.processName: source.processName(pid: child).map(Value.string) ?? .null,
-                ])
-            })
-
-        return SystemReply(
-            ToolStandard.withNotices(notices, render(reading, detail)),
-            objects: [TouchedObject(name: name, identifier: String(pid))])
+        return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
     }
 
     func processArguments(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
@@ -217,7 +215,11 @@ extension SystemTools {
         let name = Self.name(of: detail)
         let owner = ownerName(of: detail)
         guard let list = try source.arguments(pid: pid) else {
-            throw ToolError.argumentsWithheld(pid: pid, name: name, owner: owner)
+            guard let now = try source.processDetail(pid: pid) else {
+                throw ToolError.processNotFound(pid: pid)
+            }
+            throw ToolError.argumentsUnreadable(
+                pid: pid, name: name, reason: unreadable("the arguments", of: now, pid: Int(pid)))
         }
         let header = render(reading, [
             "pid": .int(Int(pid)), Field.processName: .string(name), Field.userName: .string(owner),

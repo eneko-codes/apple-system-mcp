@@ -47,7 +47,7 @@
     },
     {
       "name": "system_get_process",
-      "description": "Reads one process: its owner, path, working directory, resource counters, number of open descriptors and child processes."
+      "description": "Reads one process in detail, with its child processes."
     },
     {
       "name": "system_get_process_arguments",

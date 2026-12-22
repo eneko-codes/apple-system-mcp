@@ -141,9 +141,7 @@ extension SystemTools {
         if let asked, let pidFilter {
             if asked[Field.footprint] == nil {
                 notices.append(
-                    Self.unreadable(
-                        "the sockets", of: "\(Self.name(of: asked)) (pid \(pidFilter))",
-                        ownedBy: ownerName(of: asked)))
+                    unreadable("the sockets", of: asked, pid: pidFilter))
             }
         } else if readable < processes.count {
             notices.append(Self.withoutCounters(processes.count - readable, of: processes.count))

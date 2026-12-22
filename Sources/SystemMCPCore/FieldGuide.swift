@@ -78,7 +78,18 @@ enum FieldGuide {
                 "free_count", "active_count", "inactive_count", "wire_count", "purgeable_count",
                 "speculative_count", "compressor_page_count", "throttled_count", "external_page_count",
                 "internal_page_count", "total_uncompressed_pages_in_compressor", "swapped_count",
-                "swap_count", "max_mem_count",
+                "swap_count", "max_mem_count", "zero_fill_count", "reactivations", "pageins", "pageouts",
+                "purges", "decompressions", "compressions", "swapins", "swapouts",
+                "total_tag_storage_pages", "nontag_pageable_tag_storage_pages",
+                "nontag_wired_tag_storage_pages", "free_tag_storage_pages",
+                "tag_storing_tag_storage_pages", "total_tagged_pages", "resident_tagged_pages",
+                "compressed_tagged_pages", "tagged_compressions", "tagged_decompressions",
+                "speculative_pages_created", "speculative_pages_activated",
+                "empty_tag_storing_tag_storage_pages", "executable_count", "shared_region_count",
+                "boot_stolen_count", "secluded_count", "active_internal_count",
+                "inactive_internal_count", "active_external_count", "inactive_external_count",
+                "purgeable_pageable_count", "purgeable_wired_count", "background_internal_count",
+                "background_external_count", "donated_count", "realtime_count",
             ],
             "scheduler ticks since boot, 32-bit and wrapping": [
                 "CPU_STATE_USER", "CPU_STATE_SYSTEM", "CPU_STATE_IDLE", "CPU_STATE_NICE",
@@ -100,6 +111,10 @@ enum FieldGuide {
             "percent for a built-in battery; a UPS may use mAh": [
                 kIOPSCurrentCapacityKey, kIOPSMaxCapacityKey,
             ],
+            "the power source's own capacity unit, usually percent or mAh": [
+                kIOPSDesignCapacityKey, kIOPSNominalCapacityKey,
+            ],
+            "degrees Celsius": ["IOPSGetPowerSourceDescription.\(kIOPSTemperatureKey)"],
             "percent of the maximum": ["CPU_Speed_Limit", "CPU_Scheduler_Limit"],
         ]
         return Dictionary(uniqueKeysWithValues: fields.flatMap { unit, names in names.map { ($0, unit) } })
@@ -128,6 +143,12 @@ enum FieldGuide {
         "IOPSGetTimeRemainingEstimate": {
             [-1: "still being calculated", -2: "no limit: on external power"][$0]
         },
+        "IOPMCopyBatteryInfo.\(kIOBatteryFlagsKey)": {
+            flags($0, [
+                (Int32(kIOBatteryChargerConnect), "charger connected"), (Int32(kIOBatteryCharge), "charging"),
+                (Int32(kIOBatteryInstalled), "battery installed"),
+            ])
+        },
         kIOPSTimeToEmptyKey: { [-1: "still being calculated"][$0] },
         kIOPSTimeToFullChargeKey: { [-1: "still being calculated"][$0] },
         kIOPMAssertionLevelKey as String: {
@@ -143,9 +164,18 @@ enum FieldGuide {
     }
 
     @Sendable private static func processFlags(_ code: Int) -> String? {
-        flags(code, [
+        let whenResourcesRunOut: (Int32, String) =
+            switch Int32(truncatingIfNeeded: code) & PROC_FLAG_PC_MASK {
+            case PROC_FLAG_PC_THROTTLE: (PROC_FLAG_PC_MASK, "to be throttled if resources run out")
+            case PROC_FLAG_PC_SUSP: (PROC_FLAG_PC_MASK, "to be suspended if resources run out")
+            default: (PROC_FLAG_PC_MASK, "to be terminated if resources run out")
+            }
+        return flags(code, [
             (PROC_FLAG_SYSTEM, "system process"), (PROC_FLAG_TRACED, "being traced"),
-            (PROC_FLAG_INEXIT, "exiting"), (PROC_FLAG_LP64, "64-bit"),
+            (PROC_FLAG_INEXIT, "exiting"),
+            (PROC_FLAG_PPWAIT, "its parent waits for it"), (PROC_FLAG_CTTY, "has a control terminal device"),
+            (PROC_FLAG_THCWD, "a thread has its own working directory"), whenResourcesRunOut,
+            (PROC_FLAG_LP64, "64-bit"),
             (PROC_FLAG_SLEADER, "session leader"), (PROC_FLAG_CONTROLT, "has a controlling terminal"),
             (PROC_FLAG_PA_THROTTLE, "throttled for lack of resources"),
             (PROC_FLAG_PA_SUSP, "suspended for lack of resources"),
@@ -158,7 +188,9 @@ enum FieldGuide {
             (IFF_UP, "up"), (IFF_BROADCAST, "broadcast"), (IFF_LOOPBACK, "loopback"),
             (IFF_POINTOPOINT, "point-to-point"), (IFF_RUNNING, "running"), (IFF_NOARP, "no ARP"),
             (IFF_PROMISC, "promiscuous"), (IFF_ALLMULTI, "receives all multicast"),
-            (IFF_SIMPLEX, "simplex"), (IFF_MULTICAST, "multicast"),
+            (IFF_SIMPLEX, "simplex"), (IFF_DEBUG, "debugging"), (IFF_NOTRAILERS, "no trailers"),
+            (IFF_OACTIVE, "transmitting"), (IFF_LINK0, "link flag 0"), (IFF_LINK1, "link flag 1"),
+            (IFF_LINK2, "link flag 2"), (IFF_MULTICAST, "multicast"),
         ])
     }
 
@@ -182,11 +214,17 @@ enum FieldGuide {
             (MNT_AUTOMOUNTED, "automounted"), (MNT_JOURNALED, "journaled"),
             (MNT_NOUSERXATTR, "no user extended attributes"), (MNT_DEFWRITE, "deferred writes"),
             (MNT_NOATIME, "access times not updated"), (MNT_SNAPSHOT, "snapshot"),
+            (MNT_DOVOLFS, "volfs"), (MNT_MULTILABEL, "individual MAC labels"),
+            (MNT_NOFOLLOW, "symbolic links not followed at the mount point"),
+            (Int32(bitPattern: UInt32(MNT_STRICTATIME)), "access times strictly updated"),
         ])
     }
 
     private static func flags(_ code: Int, _ names: [(Int32, String)]) -> String? {
-        let set = names.filter { code & Int($0.0) != 0 }.map(\.1)
-        return set.isEmpty ? nil : set.joined(separator: ", ")
+        let bits = UInt32(truncatingIfNeeded: code)
+        let set = names.filter { bits & UInt32(bitPattern: $0.0) != 0 }
+        let unnamed = set.reduce(bits) { $0 & ~UInt32(bitPattern: $1.0) }
+        let words = set.map(\.1) + (unnamed == 0 ? [] : ["other bits 0x" + String(unnamed, radix: 16)])
+        return words.isEmpty ? nil : words.joined(separator: ", ")
     }
 }
