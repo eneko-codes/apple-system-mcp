@@ -28,7 +28,8 @@ extension ToolCatalog {
             title: "DNS, router and proxies",
             description: "Reads the network configuration in use: primary interface, router, DNS servers and proxies.",
             inputSchema: Schema.object(properties: [
-                "limit": Schema.limit("entries of each list", range: configurationLimitRange, default: defaultConfigurationLimit),
+                "limit": Schema.integer(
+                    "Entries of each list to read.", range: configurationLimitRange, default: defaultConfigurationLimit),
                 "offset": Schema.integer("Entries of each list to skip.", range: offsetRange, default: 0),
             ]),
             annotations: .readOnly, effect: .read, on: "network configuration")
