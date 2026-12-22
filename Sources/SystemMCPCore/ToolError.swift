@@ -30,7 +30,8 @@ public enum ToolError: Error, Equatable {
                 The call did not finish within \(seconds) seconds and was abandoned. This \
                 server only reads, so nothing was changed.
 
-                A system call may be waiting on something that is not answering. Try again, \
+                A system call may be waiting on something that is not answering, or macOS may be \
+                showing the user a permission dialog. Try again, \
                 with a narrower filter if the tool takes one; system_status says whether the server still answers \
                 at all.
                 """
@@ -63,8 +64,9 @@ public enum ToolError: Error, Equatable {
             let reason = SecCopyErrorMessageString(code, nil) as String? ?? "error code \(code)"
             return """
                 macOS did not give the signature of \(name) (pid \(pid)): \(function) answered "\(reason)". \
-                This does not say that the program is unsigned. Its file may have been moved, replaced or deleted \
-                since it started; system_get_process shows its path.
+                This does not say that the program is unsigned. Its file may have been moved or deleted since it \
+                started, or macOS may be keeping this server out of the folder that holds it: the user can allow that \
+                folder in System Settings > Privacy & Security > Files & Folders. system_get_process shows the path.
                 """
 
         case .systemFailure(let function, let code):

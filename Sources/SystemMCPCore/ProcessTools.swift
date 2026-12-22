@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 extension ToolCatalog {
 
@@ -260,11 +261,26 @@ extension SystemTools {
             guard try source.processDetail(pid: pid) != nil else { throw ToolError.processNotFound(pid: pid) }
             throw ToolError.signatureUnreadable(pid: pid, name: name, function: function, code: code)
         }
-        let text = render(reading, signature.merging([
+        let text = ToolStandard.withNotices(Self.signatureNotices(signature), render(reading, signature.merging([
             "pid": .int(Int(pid)), Field.processName: .string(name), Field.userName: .string(ownerName(of: detail)),
             Field.executablePath: detail[Field.executablePath] ?? .null,
-        ]) { current, _ in current })
+        ]) { current, _ in current }))
         return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
+    }
+
+    private static func signatureNotices(_ signature: Record) -> [String] {
+        let information = signature[SignatureCheck.information]?.objectValue ?? [:]
+        guard information[kSecCodeInfoIdentifier as String] != nil else { return ["The program is not signed."] }
+        if let code = signature[SignatureCheck.running]?.intValue, code != 0 {
+            let reason = FieldGuide.securityMessage(code, success: "") ?? "error code \(code)"
+            return [
+                "macOS does not confirm this signature for the running program (\(reason)). The identifier, team and flags come from the file now on disk, which may not be the program that is running."
+            ]
+        }
+        if signature[SignatureCheck.appleIssued]?.intValue != 0 {
+            return ["No certificate issued by Apple backs this signature: the identifier and team are only what the signer wrote."]
+        }
+        return []
     }
 
     static func argumentListing(_ arguments: [String]) -> String {

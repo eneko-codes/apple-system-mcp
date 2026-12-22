@@ -53,6 +53,14 @@ struct NetworkConfigurationTests {
         #expect(entry(result, "Setup:/Network/Service/INVENTED-1") == nil)
     }
 
+    @Test("A service that is not in the network settings says so instead of showing a bare identifier")
+    func serviceWithoutName() async {
+        var store = Self.connected
+        store["Setup:/Network/Service/INVENTED-2"] = nil
+        let service = entry(await read(store), "State:/Network/Service/INVENTED-2/DNS")
+        #expect(service?["service_name"]?.stringValue?.contains("not in the network settings") == true)
+    }
+
     @Test("A Mac with no connection says so before the data")
     func disconnected() async {
         let result = await read([:])
@@ -74,7 +82,8 @@ struct NetworkConfigurationTests {
         for secret in ["invented-user", "invented-password", "invented-query", "invented-fragment", "invented-script"] {
             #expect(!result.text.contains(secret), "\(secret) is shown")
         }
-        #expect(result.text.contains("https://pac.example.com/proxy.pac"))
+        #expect(result.text.contains("\"ProxyAutoConfigURLString\":\"https://pac.example.com\""))
+        #expect(!result.text.contains("proxy.pac"))
         #expect(result.text.contains("proxy.example.com"))
         #expect(result.text.contains("socks.example.com"))
         let notice = result.text.components(separatedBy: "\n\n").first ?? ""
@@ -83,21 +92,56 @@ struct NetworkConfigurationTests {
         }
     }
 
-    @Test("A URL without credentials is shown whole and announces nothing; one that cannot be read is withheld")
+    @Test("An address with nothing but a host is shown and announces nothing")
     func plainConfigurationURL() async {
-        let plain = await read(Self.connected, proxies: ["ProxyAutoConfigURLString": "http://pac.example.com/proxy.pac"])
+        let plain = await read(Self.connected, proxies: ["ProxyAutoConfigURLString": "http://pac.example.com:8080"])
         #expect(plain.text.hasPrefix("{"))
-        #expect(plain.text.contains("http://pac.example.com/proxy.pac"))
-        let broken = await read(Self.connected, proxies: ["ProxyAutoConfigURLString": "http://user:invented password@[bad"])
-        #expect(!broken.text.contains("invented password"))
+        #expect(plain.text.contains("http://pac.example.com:8080"))
     }
 
-    @Test("A very long list is shortened with its real length stated, and the result stays readable")
+    @Test("Credentials in an address written in an unusual form are withheld, and the result says so", arguments: [
+        "invented-user:invented-password@pac.example.com/proxy.pac",
+        "invented-user:invented-password@pac.example.com:8080",
+        "http:/invented-user:invented-password@pac.example.com/p.pac",
+        "http://invented-user:12/34@pac.example.com/p.pac",
+        "http://a@invented-user:12/invented-password@pac.example.com/p.pac",
+        "http://invented-user:invented password@[bad", "file:///Users/invented-user/proxy.pac",
+        "http://invented-user%3Ainvented-password%40pac.example.com/",
+    ])
+    func unusualAddresses(_ address: String) async {
+        for field in ["ProxyAutoConfigURLString", "HTTPProxy"] where field != "HTTPProxy" || address.contains("@") {
+            let result = await read(Self.connected, proxies: [field: .string(address)])
+            #expect(!result.text.contains("invented-user"), "\(field)")
+            #expect(!result.text.contains("password"), "\(field)")
+            #expect(result.text.hasPrefix("Not shown, because it can hold secrets: \(field)."))
+        }
+    }
+
+    @Test("A long list comes in pages that join up, each notice naming the list and the next offset")
     func longLists() async {
-        let hosts = (0..<3_000).map { Value.string("host-\($0).corp.example.com") }
-        let result = await read(Self.connected, proxies: ["ExceptionsList": .array(hosts)])
+        let hosts = (0..<250).map { Value.string("host-\($0).corp.example.com") }
+        let source = FakeSystemSource {
+            $0.networkStore = Self.connected
+            $0.proxies = ["ExceptionsList": .array(hosts)]
+        }
+        func hostsShown(_ result: ToolResult) -> [Value] {
+            result.json["SCDynamicStoreCopyProxies"]?.objectValue?["ExceptionsList"]?.arrayValue ?? []
+        }
+        let first = await call(ToolCatalog.networkConfigurationName, source: source)
+        #expect(first.text.hasPrefix("Showing 1–100 of 250 entries of ExceptionsList. Pass offset=100 for the next page.\n\n"))
+        let rest = await call(ToolCatalog.networkConfigurationName, ["offset": 100, "limit": 1000], source: source)
+        #expect(hostsShown(first) + hostsShown(rest) == hosts)
+    }
+
+    @Test("The largest page still fits a result with its data readable")
+    func longestPage() async {
+        let hosts = (0..<3_000).map { Value.string(String(repeating: "h", count: 60) + "\($0).example.com") }
+        let source = FakeSystemSource {
+            $0.networkStore = Self.connected
+            $0.proxies = ["ExceptionsList": .array(hosts)]
+        }
+        let result = await call(ToolCatalog.networkConfigurationName, ["limit": 1000], source: source)
         #expect(result.text.utf16.count <= ToolStandard.longestResult)
-        #expect(result.text.contains("of the 3000 entries of ExceptionsList"))
         #expect(entry(result, "State:/Network/Global/IPv4") != nil)
     }
 }

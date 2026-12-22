@@ -240,31 +240,54 @@ struct ResultsTests {
         #expect(FieldGuide.meaningsByField["e_tdev"]?(268_435_456) == nil)
     }
 
-    @Test("A signature says who signed the program, how far it was checked, and names the process")
+    private func signatureResult(_ signature: Record?) async -> ToolResult {
+        await call(
+            ToolCatalog.processSignatureName, ["pid": 10],
+            source: FakeSystemSource {
+                $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "proc_pidpath": "/Applications/Alpha.app/Contents/MacOS/Alpha"]
+                $0.signatures[10] = signature
+            })
+    }
+
+    private static let identity: Value = ["identifier": "com.example.alpha", "teamid": "INVENTED00", "flags": 0x10000]
+
+    @Test("A signature Apple's certificates back is given in words, with the process named and no notice")
     func signature() async {
-        let source = FakeSystemSource {
-            $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "proc_pidpath": "/Applications/Alpha.app/Contents/MacOS/Alpha"]
-            $0.details[11] = ["pbi_pid": 11, "pbi_uid": 501, "pbi_comm": "beta"]
-            $0.details[12] = ["pbi_pid": 12, "pbi_uid": 501, "pbi_comm": "gamma"]
-            $0.signatures[10] = [
-                "SecStaticCodeCheckValidity": 0,
-                "SecCodeCopySigningInformation": ["identifier": "com.example.alpha", "teamid": "INVENTED00", "flags": 0x10000],
-            ]
-            $0.signatures[11] = ["SecStaticCodeCheckValidity": -67062, "SecCodeCopySigningInformation": [:]]
-        }
-        let signed = await call(ToolCatalog.processSignatureName, ["pid": 10], source: source)
-        #expect(signed.json["process_name"]?.stringValue == "Alpha")
-        #expect(signed.json["SecCodeCopySigningInformation"]?.objectValue?["teamid"]?.stringValue == "INVENTED00")
-        #expect(meaning(signed, "SecCodeCopySigningInformation.flags", "65536") == "hardened runtime")
-        #expect(meaning(signed, "SecStaticCodeCheckValidity", "0")?.contains("were not checked") == true)
-        #expect(signed.objects == [TouchedObject(name: "Alpha", identifier: "10")])
-        let unsigned = await call(ToolCatalog.processSignatureName, ["pid": 11], source: source)
+        let result = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple)": -67050,
+            "SecCodeCheckValidity(anchor apple generic)": 0, "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(result.text.hasPrefix("{"))
+        #expect(result.json["process_name"]?.stringValue == "Alpha")
+        #expect(result.json["SecCodeCopySigningInformation"]?.objectValue?["teamid"]?.stringValue == "INVENTED00")
+        #expect(meaning(result, "SecCodeCopySigningInformation.flags", "65536") == "hardened runtime")
+        #expect(meaning(result, "SecCodeCheckValidity", "0")?.contains("revocation was not checked") == true)
+        #expect(meaning(result, "SecCodeCheckValidity(anchor apple)", "-67050") == "not signed by Apple")
+        #expect(result.objects == [TouchedObject(name: "Alpha", identifier: "10")])
+    }
+
+    @Test("A signature that is replaced, self-made or absent is announced before the data")
+    func doubtfulSignatures() async {
+        let replaced = await signatureResult(["SecCodeCheckValidity": -67034, "SecCodeCopySigningInformation": Self.identity])
+        #expect(replaced.text.hasPrefix("macOS does not confirm this signature for the running program"))
+        let selfMade = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple)": -67050,
+            "SecCodeCheckValidity(anchor apple generic)": -67050, "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(selfMade.text.hasPrefix("No certificate issued by Apple backs this signature"))
+        let unsigned = await signatureResult(["SecCodeCheckValidity": -67062, "SecCodeCopySigningInformation": [:]])
+        #expect(unsigned.text.hasPrefix("The program is not signed."))
         #expect(!unsigned.isError)
-        #expect(meaning(unsigned, "SecStaticCodeCheckValidity", "-67062")?.contains("not signed") == true)
-        let unreadable = await call(ToolCatalog.processSignatureName, ["pid": 12], source: source)
-        #expect(unreadable.isError)
-        #expect(unreadable.text.contains("gamma (pid 12)"))
-        #expect(await call(ToolCatalog.processSignatureName, ["pid": 13], source: source).text.contains("No process with pid 13"))
+    }
+
+    @Test("A signature macOS does not give is an error that names the process and what the user can allow")
+    func unreadableSignature() async {
+        let result = await signatureResult(nil)
+        #expect(result.isError)
+        #expect(result.text.contains("Alpha (pid 10)"))
+        #expect(result.text.contains("Files & Folders"))
+        let absent = await call(ToolCatalog.processSignatureName, ["pid": 13], source: machine)
+        #expect(absent.text.contains("No process with pid 13"))
     }
 
     @Test("A process says whether its program was built for Intel or Apple silicon")

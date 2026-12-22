@@ -128,15 +128,20 @@ enum FieldGuide {
         "e_tdev": { UInt32(exactly: $0) == .max ? "no controlling terminal" : nil },
         "p_cputype": {
             [
-                Int(CPU_TYPE_X86_64): "built for Intel (x86_64); runs through Rosetta on Apple silicon",
-                Int(CPU_TYPE_ARM64): "built for Apple silicon (arm64)",
+                Int(CPU_TYPE_X86_64): "runs its Intel (x86_64) code, through Rosetta on Apple silicon",
+                Int(CPU_TYPE_ARM64): "runs its Apple silicon (arm64) code",
             ][$0]
         },
-        "SecStaticCodeCheckValidity": signatureValidity,
-        "SecCodeCopySigningInformation.\(kSecCodeInfoFlags)": signatureFlags,
-        "SecCodeCopySigningInformation.\(kSecCodeInfoPlatformIdentifier)": {
-            $0 == 0 ? nil : "signed by Apple as part of a macOS release"
+        SignatureCheck.running: {
+            securityMessage($0, success: "the running program matches its valid signature; revocation was not checked")
         },
+        SignatureCheck.apple: { securityMessage($0, success: "signed by Apple", unmet: "not signed by Apple") },
+        SignatureCheck.appleIssued: {
+            securityMessage(
+                $0, success: "signed by Apple or with a certificate Apple issued",
+                unmet: "not signed with a certificate Apple issued")
+        },
+        "SecCodeCopySigningInformation.\(kSecCodeInfoFlags)": signatureFlags,
         "soi_kind": { [SOCKINFO_IN: "internet socket", SOCKINFO_TCP: "TCP socket"][$0] },
         "soi_family": { [Int(AF_INET): "IPv4", Int(AF_INET6): "IPv6"][$0] },
         "soi_type": { [Int(SOCK_STREAM): "stream", Int(SOCK_DGRAM): "datagram"][$0] },
@@ -197,10 +202,9 @@ enum FieldGuide {
         ])
     }
 
-    @Sendable private static func signatureValidity(_ code: Int) -> String? {
-        if code == Int(errSecSuccess) {
-            return "the signature on disk is valid; whether it was revoked and whether the program's files still match it were not checked"
-        }
+    static func securityMessage(_ code: Int, success: String, unmet: String? = nil) -> String? {
+        if code == Int(errSecSuccess) { return success }
+        if code == Int(errSecCSReqFailed), let unmet { return unmet }
         return Int32(exactly: code).flatMap { SecCopyErrorMessageString($0, nil) as String? }
     }
 

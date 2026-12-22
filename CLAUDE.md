@@ -26,7 +26,7 @@ Apple publishes no online reference for libproc or the Mach host calls; their co
 
 ## Native surface used
 
-`proc_listallpids`, `proc_pidinfo` (`PROC_PIDT_SHORTBSDINFO`, `PROC_PIDTBSDINFO`, `PROC_PIDTASKINFO`, `PROC_PIDVNODEPATHINFO`, `PROC_PIDARCHINFO`, `PROC_PIDLISTFDS`), `proc_pidfdinfo` (`PROC_PIDFDSOCKETINFO`), `proc_pidpath`, `proc_pid_rusage` (`RUSAGE_INFO_V6`), `proc_listchildpids`, `KERN_PROCARGS2`; sysctl (`kern.*`, `hw.*`, `vm.swapusage`, `kern.memorystatus_vm_pressure_level`, `NET_RT_IFLIST2`, `IFMIB_IFDATA`); `host_processor_info`, `host_statistics64`, `host_page_size`, `getloadavg`; `getifaddrs`, `getfsstat`; `IOPSCopyPowerSourcesInfo` and its siblings, `IOPSCopyExternalPowerAdapterDetails`, `IOPMCopyBatteryInfo`, `IOPMCopyAssertionsByProcess`, `IOPMCopyAssertionsStatus`, `IOPMCopyScheduledPowerEvents`, `IOPMGetThermalWarningLevel`, `IOPMCopyCPUPowerStatus`; `IOBlockStorageDriver` statistics from the I/O registry; `SCDynamicStoreCopyMultiple`, `SCDynamicStoreCopyProxies`; `SecCodeCopyGuestWithAttributes`, `SecCodeCopyStaticCode`, `SecStaticCodeCheckValidity`, `SecCodeCopySigningInformation`; `ProcessInfo.thermalState` and `isLowPowerModeEnabled`.
+`proc_listallpids`, `proc_pidinfo` (`PROC_PIDT_SHORTBSDINFO`, `PROC_PIDTBSDINFO`, `PROC_PIDTASKINFO`, `PROC_PIDVNODEPATHINFO`, `PROC_PIDARCHINFO`, `PROC_PIDLISTFDS`), `proc_pidfdinfo` (`PROC_PIDFDSOCKETINFO`), `proc_pidpath`, `proc_pid_rusage` (`RUSAGE_INFO_V6`), `proc_listchildpids`, `KERN_PROCARGS2`; sysctl (`kern.*`, `hw.*`, `vm.swapusage`, `kern.memorystatus_vm_pressure_level`, `NET_RT_IFLIST2`, `IFMIB_IFDATA`); `host_processor_info`, `host_statistics64`, `host_page_size`, `getloadavg`; `getifaddrs`, `getfsstat`; `IOPSCopyPowerSourcesInfo` and its siblings, `IOPSCopyExternalPowerAdapterDetails`, `IOPMCopyBatteryInfo`, `IOPMCopyAssertionsByProcess`, `IOPMCopyAssertionsStatus`, `IOPMCopyScheduledPowerEvents`, `IOPMGetThermalWarningLevel`, `IOPMCopyCPUPowerStatus`; `IOBlockStorageDriver` statistics from the I/O registry; `SCDynamicStoreCopyMultiple`, `SCDynamicStoreCopyProxies`; `SecCodeCopyGuestWithAttributes`, `SecCodeCopyStaticCode`, `SecCodeCheckValidity`, `SecRequirementCreateWithString`, `SecCodeCopySigningInformation`; `ProcessInfo.thermalState` and `isLowPowerModeEnabled`.
 
 ## Native surface not used
 
@@ -40,9 +40,9 @@ Grounded in the SDK headers and in `sysctl` run on this machine, not in recollec
 - **CPU frequency.** `hw.cpufrequency` is empty on Apple silicon.
 - **The battery's registry entry** (`AppleSmartBattery`). The cycle count comes from `IOPMCopyBatteryInfo` (`kIOBatteryCycleCountKey`), which `IOPMLib.h` documents as supported but not recommended; it is passed through raw when the Mac publishes it.
 - **Sensors, GPU figures and machine-wide energy.** The per-process energy counters of `rusage_info_v6` are passed through.
-- **Certificates and entitlements in a signature.** `SecCodeCopySigningInformation` returns them; `DarwinSystemSource.signatureKeys` keeps the identifier, team, flags and platform identifier only, because certificates carry legal names.
+- **Certificates and entitlements in a signature.** `SecCodeCopySigningInformation` returns them; `DarwinSystemSource.signatureKeys` keeps the identifier, team and flags only, because certificates carry legal names. The platform identifier is left out because anybody can sign with one.
 - **`hw.model` and `hw.machine`**: deprecated in `sys/sysctl.h` for `hw.target` and `hw.product`.
-- **Proxy credentials.** The `*User` keys, the auto-configuration script and the credentials of its address are removed in `NetworkConfigurationTools.swift`, at every depth, because the proxies of one interface are nested under a key no header names.
+- **Proxy credentials.** The `*User` keys, the auto-configuration script and everything after the host of its address are removed in `NetworkConfigurationTools.swift`, at every depth, because the proxies of one interface are nested under a key no header names.
 - **Serial numbers.** `kIOPSHardwareSerialNumberKey`, `kIOPSPowerAdapterSerialNumberKey`, `kIOPSVendorDataKey` and `kIOPMPSSerialKey`, and any other key whose name contains "serial", are withheld from every power pass-through (`DarwinSystemSource.isWithheld`). The word rule exists because the adapter on a real Mac published its serial number as `SerialString`, a name no header gives. A drive's model, serial number and SMART data are not read; a drive is named by the BSD name of its whole-disk `IOMedia`.
 - **Interface counters from `getifaddrs` or `NET_RT_IFLIST2`.** macOS gives a process without its private statistics entitlement byte counts cut to 32 bits and rounded to 1,024 there. They come from `IFMIB_IFDATA`, which gives them whole; `DarwinSelfTests` holds that.
 - **`host_statistics` with `HOST_VM_INFO`** (32-bit counters); `host_statistics64` is used.
@@ -62,7 +62,8 @@ Grounded in the SDK headers and in `sysctl` run on this machine, not in recollec
 - **A key can mean two things.** `Current` is milliamps in `IOPSGetPowerSourceDescription` and the charge in `IOPMCopyBatteryInfo`; `FieldGuide` qualifies such a key with the top-level field that holds it.
 - **A 64-bit value that does not fit `Int`** becomes decimal text in the result, never a wrapped number.
 
-- **`SecCodeCopySigningInformation` validates the certificate chain on its own and may go online.** `SecStaticCodeCheckValidity` with `kSecCSNoNetworkAccess` comes first on the same object: it stores the flag and the outcome, and the later call reuses both.
+- **`SecCodeCopySigningInformation` validates the certificate chain on its own and may go online.** `SecCodeCheckValidity` with `kSecCSNoNetworkAccess` comes first on the same code: it stores the flag and the outcome, and the later call reuses both.
+- **A signature read from disk may not be the running program's.** `SecCodeCheckValidity` on the running code compares the two; `SecStaticCodeCheckValidity` does not.
 - **The global DNS entry is not all of DNS.** A VPN that answers only for its own domains appears in its service's entry, with `SupplementalMatchDomains`.
 
 ## Architecture

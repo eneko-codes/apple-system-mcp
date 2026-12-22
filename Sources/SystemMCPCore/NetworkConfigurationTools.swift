@@ -19,15 +19,20 @@ enum NetworkStoreKey {
 extension ToolCatalog {
 
     public static let networkConfigurationName = "system_get_network_configuration"
+    public static let configurationLimitRange = 1...1_000
+    public static let defaultConfigurationLimit = 100
 
     static let networkConfiguration = SystemTool(
         Tool(
             name: networkConfigurationName,
             title: "DNS, router and proxies",
             description: "Reads the network configuration in use: primary interface, router, DNS servers and proxies.",
-            inputSchema: Schema.object(properties: [:]),
+            inputSchema: Schema.object(properties: [
+                "limit": Schema.limit("entries of each list", range: configurationLimitRange, default: defaultConfigurationLimit),
+                "offset": Schema.integer("Entries of each list to skip.", range: offsetRange, default: 0),
+            ]),
             annotations: .readOnly, effect: .read, on: "network configuration")
-    ) { tools, reading, _ in try tools.networkConfiguration(reading) }
+    ) { try $0.networkConfiguration($1, $2) }
 }
 
 extension SystemTools {
@@ -40,18 +45,20 @@ extension SystemTools {
     ]
     private static let configurationURLKey = kSCPropNetProxiesProxyAutoConfigURLString as String
 
-    func networkConfiguration(_ reading: Record) throws -> SystemReply {
+    func networkConfiguration(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
+        let page = try arguments.page(
+            defaultLimit: ToolCatalog.defaultConfigurationLimit, limits: ToolCatalog.configurationLimitRange)
         let configuration = try source.networkConfiguration()
         let store = Self.entriesInUse(of: configuration.store)
         var withheld: Set<String> = []
         let proxies = Self.withoutSecrets(configuration.proxies, withheld: &withheld)
 
         let routes = [NetworkStoreKey.globalIPv4, NetworkStoreKey.globalIPv6].compactMap { store[$0] }
-        var notices: [String] = []
+        var notices = arguments.notices
         if routes.isEmpty {
-            notices.append("macOS publishes no primary network interface or router: no network service is in use.")
+            notices.append("macOS publishes no primary network interface or router.")
         }
-        if store[NetworkStoreKey.globalDNS] == nil { notices.append("macOS publishes no DNS servers in use.") }
+        if store[NetworkStoreKey.globalDNS] == nil { notices.append("macOS publishes no DNS servers for general use.") }
         if !withheld.isEmpty {
             notices.append("Not shown, because it can hold secrets: \(withheld.sorted().joined(separator: ", ")).")
         }
@@ -60,11 +67,11 @@ extension SystemTools {
             "SCDynamicStoreCopyMultiple": .object(store.mapValues(Value.object)),
             "SCDynamicStoreCopyProxies": proxies,
         ])
-        let text = ToolStandard.fitting(max(Self.longestList(in: whole), 1)) { size in
-            var shortened: [String] = []
-            let fitted = Self.shortened(whole, to: size, field: "", notices: &shortened)
+        let text = ToolStandard.fitting(page.limit) { size in
+            var positions: [String] = []
+            let shown = Self.listsPaged(whole, limit: size, offset: page.offset, path: [], notices: &positions)
             return ToolStandard.withNotices(
-                notices + shortened.sorted(), render(reading, fitted.objectValue ?? [:]))
+                notices + positions.sorted(), render(reading, shown.objectValue ?? [:]))
         }
         let interfaces = Set(routes.compactMap { $0[kSCDynamicStorePropNetPrimaryInterface as String]?.stringValue })
         return SystemReply(text, objects: interfaces.sorted().map { TouchedObject(name: $0) })
@@ -72,9 +79,10 @@ extension SystemTools {
 
     private static func entriesInUse(of store: [String: Record]) -> [String: Record] {
         func named(_ entry: Record, service: String?) -> Record {
-            guard let service,
-                let name = store[NetworkStoreKey.setup(ofService: service)]?[kSCPropUserDefinedName as String]
-            else { return entry }
+            guard let service else { return entry }
+            let name =
+                store[NetworkStoreKey.setup(ofService: service)]?[kSCPropUserDefinedName as String]
+                ?? "none: this service is not in the network settings, so a running program made it"
             return entry.merging([Field.serviceName: name]) { current, _ in current }
         }
         var entries: [String: Record] = [:]
@@ -98,12 +106,17 @@ extension SystemTools {
             for (field, entry) in fields {
                 if withheldProxyKeys.contains(field) {
                     withheld.insert(field)
-                } else if field == configurationURLKey, let address = entry.stringValue {
-                    let shown = withoutCredentials(address)
-                    if shown != address {
-                        withheld.insert(shown == nil ? field : "the user, password, query and fragment of \(field)")
+                } else if field == configurationURLKey {
+                    let address = entry.stringValue ?? ""
+                    let origin = webOrigin(of: address)
+                    kept[field] = origin.map(Value.string)
+                    if origin == nil {
+                        withheld.insert(field)
+                    } else if origin != address {
+                        withheld.insert("everything after the host in \(field)")
                     }
-                    kept[field] = shown.map(Value.string)
+                } else if entry.stringValue?.contains("@") == true {
+                    withheld.insert(field)
                 } else {
                     kept[field] = withoutSecrets(entry, withheld: &withheld)
                 }
@@ -116,36 +129,32 @@ extension SystemTools {
         }
     }
 
-    private static func withoutCredentials(_ address: String) -> String? {
-        guard var parts = URLComponents(string: address, encodingInvalidCharacters: false) else { return nil }
-        if parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil { return address }
-        parts.user = nil
-        parts.password = nil
-        parts.query = nil
-        parts.fragment = nil
-        return parts.string
+    private static func webOrigin(of address: String) -> String? {
+        guard let parts = URLComponents(string: address, encodingInvalidCharacters: false),
+            let scheme = parts.scheme, ["http", "https"].contains(scheme.lowercased()),
+            let host = parts.percentEncodedHost, !host.isEmpty, !host.contains("%"),
+            address.count(where: { $0 == "@" }) == (parts.user == nil ? 0 : 1)
+        else { return nil }
+        return "\(scheme)://\(host)" + (parts.port.map { ":\($0)" } ?? "")
     }
 
-    private static func longestList(in value: Value) -> Int {
-        switch value {
-        case .object(let fields): return fields.values.map(longestList).max() ?? 0
-        case .array(let entries): return max(entries.count, entries.map(longestList).max() ?? 0)
-        default: return 0
-        }
-    }
-
-    private static func shortened(
-        _ value: Value, to size: Int, field: String, notices: inout [String]
+    private static func listsPaged(
+        _ value: Value, limit: Int, offset: Int, path: [String], notices: inout [String]
     ) -> Value {
         switch value {
         case .object(let fields):
             var kept: Record = [:]
-            for (name, entry) in fields { kept[name] = shortened(entry, to: size, field: name, notices: &notices) }
+            for (name, entry) in fields {
+                kept[name] = listsPaged(entry, limit: limit, offset: offset, path: path + [name], notices: &notices)
+            }
             return .object(kept)
-        case .array(let entries) where entries.count > size:
-            notices.append(
-                "Showing the first \(size) of the \(entries.count) entries of \(field); the rest do not fit in a result.")
-            return .array(Array(entries.prefix(size)))
+        case .array(let entries):
+            let shown = Array(entries.dropFirst(offset).prefix(limit))
+            let things = "entries of \(path.dropFirst().joined(separator: " > "))"
+            if let position = Notice.page(offset: offset, count: shown.count, total: entries.count, things: things) {
+                notices.append(position)
+            }
+            return .array(shown)
         default:
             return value
         }

@@ -184,11 +184,11 @@ struct DarwinSelfTests {
     @Test("This process's own signature is read with its identifier, and without certificates")
     func ownSignature() throws {
         let signature = try source.signature(pid: getpid())
-        #expect(signature["SecStaticCodeCheckValidity"]?.intValue != nil)
+        #expect(signature["SecCodeCheckValidity"]?.intValue != nil)
         let information = try #require(signature["SecCodeCopySigningInformation"]?.objectValue)
         #expect(information["identifier"]?.stringValue?.isEmpty == false)
         #expect(information["flags"]?.intValue != nil)
-        #expect(Set(information.keys).isSubset(of: ["identifier", "teamid", "flags", "platform-identifier"]))
+        #expect(Set(information.keys).isSubset(of: ["identifier", "teamid", "flags"]))
         #expect(throws: SystemSourceError.self) { try source.signature(pid: 2_000_000_000) }
     }
 
