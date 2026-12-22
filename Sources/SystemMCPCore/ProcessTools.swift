@@ -1,10 +1,12 @@
 import Foundation
+import Security
 
 extension ToolCatalog {
 
     public static let processesName = "system_list_processes"
     public static let processName = "system_get_process"
     public static let processArgumentsName = "system_get_process_arguments"
+    public static let processSignatureName = "system_get_process_signature"
     public static let processLimitRange = 1...60
     public static let defaultProcessLimit = 25
     public static let childLimitRange = 1...400
@@ -64,6 +66,16 @@ extension ToolCatalog {
                 ], required: ["pid"]),
             annotations: .readOnly, effect: .read, on: "process")
     ) { try $0.processArguments($1, $2) }
+
+    static let processSignature = SystemTool(
+        Tool(
+            name: processSignatureName,
+            title: "Code signature of one process",
+            description: "Reads who signed the program that one process runs.",
+            inputSchema: Schema.object(
+                properties: ["pid": Schema.integer("Process id.", range: pidRange)], required: ["pid"]),
+            annotations: .readOnly, effect: .read, on: "process")
+    ) { try $0.processSignature($1, $2) }
 }
 
 extension SystemTools {
@@ -236,6 +248,48 @@ extension SystemTools {
                     + window.text)
         }
         return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
+    }
+
+    func processSignature(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
+        let pid = Int32(try arguments.requiredIdentifier("pid", in: ToolCatalog.pidRange))
+        guard let detail = try source.processDetail(pid: pid) else { throw ToolError.processNotFound(pid: pid) }
+        let name = Self.name(of: detail)
+        let signature: Record
+        do {
+            signature = try source.signature(pid: pid)
+        } catch SystemSourceError.callFailed(let function, let code) {
+            guard try source.processDetail(pid: pid) != nil else { throw ToolError.processNotFound(pid: pid) }
+            throw ToolError.signatureUnreadable(pid: pid, name: name, function: function, code: code)
+        }
+        let text = ToolStandard.withNotices(Self.signatureNotices(signature), render(reading, signature.merging([
+            "pid": .int(Int(pid)), Field.processName: .string(name), Field.userName: .string(ownerName(of: detail)),
+            Field.executablePath: detail[Field.executablePath] ?? .null,
+        ]) { current, _ in current }))
+        return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
+    }
+
+    private static func signatureNotices(_ signature: Record) -> [String] {
+        func reason(_ code: Int) -> String {
+            FieldGuide.securityMessage(code, success: "") ?? "error code \(code)"
+        }
+        let information = signature[SignatureCheck.information]?.objectValue ?? [:]
+        guard information[kSecCodeInfoIdentifier as String] != nil else {
+            return [
+                "The program's file on disk is not signed. If it was replaced after the program started, this says nothing about the running program."
+            ]
+        }
+        if let code = signature[SignatureCheck.running]?.intValue, code != 0 {
+            return [
+                "macOS does not confirm this signature for the running program (\(reason(code))). The identifier, team and flags come from the file now on disk, which may not be the program that is running."
+            ]
+        }
+        let issued = signature[SignatureCheck.appleIssued]?.intValue ?? 0
+        if issued == Int(errSecCSReqFailed) {
+            return ["No certificate issued by Apple backs this signature: the identifier and team are only what the signer wrote."]
+        }
+        if issued != 0 { return ["Whether Apple issued the certificate could not be checked (\(reason(issued)))."] }
+        let team = signature[SignatureCheck.team]?.intValue ?? 0
+        return team == 0 ? [] : ["The certificate does not confirm the team: the team is only what the signer wrote."]
     }
 
     static func argumentListing(_ arguments: [String]) -> String {

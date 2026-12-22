@@ -10,9 +10,11 @@ public protocol SystemSource: Sendable {
     func userName(userID: UInt32) -> String?
     func ownUserID() -> UInt32
     func processName(pid: Int32) -> String?
+    func signature(pid: Int32) throws -> Record
 
     func machine() throws -> Record
     func networkInterfaces() throws -> [Record]
+    func networkConfiguration() throws -> (store: [String: Record], proxies: Value)
     func volumes() throws -> [Record]
     func sockets(pid: Int32?) throws -> [Record]
 

@@ -6,7 +6,8 @@ public enum ToolCatalog {
     public static let offsetRange = 0...10_000_000
 
     static let tools: [SystemTool] = [
-        status, overview, processes, process, processArguments, network, volumes, connections, battery, disks,
+        status, overview, processes, process, processArguments, processSignature, network,
+        networkConfiguration, volumes, connections, battery, disks,
         adapter, assertions, events, thermal,
     ]
 

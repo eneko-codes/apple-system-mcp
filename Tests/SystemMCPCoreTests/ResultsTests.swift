@@ -239,4 +239,72 @@ struct ResultsTests {
         #expect(FieldGuide.meaningsByField["e_tdev"]?(4_294_967_295) == "no controlling terminal")
         #expect(FieldGuide.meaningsByField["e_tdev"]?(268_435_456) == nil)
     }
+
+    private func signatureResult(_ signature: Record?) async -> ToolResult {
+        await call(
+            ToolCatalog.processSignatureName, ["pid": 10],
+            source: FakeSystemSource {
+                $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "proc_pidpath": "/Applications/Alpha.app/Contents/MacOS/Alpha"]
+                $0.signatures[10] = signature
+            })
+    }
+
+    private static let identity: Value = ["identifier": "com.example.alpha", "teamid": "INVENTED00", "flags": 0x10000]
+
+    @Test("A signature Apple's certificates back is given in words, with the process named and no notice")
+    func signature() async {
+        let result = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple)": -67050,
+            "SecCodeCheckValidity(anchor apple generic)": 0, "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(result.text.hasPrefix("{"))
+        #expect(result.json["process_name"]?.stringValue == "Alpha")
+        #expect(result.json["SecCodeCopySigningInformation"]?.objectValue?["teamid"]?.stringValue == "INVENTED00")
+        #expect(meaning(result, "SecCodeCopySigningInformation.flags", "65536") == "hardened runtime")
+        #expect(meaning(result, "SecCodeCheckValidity", "0")?.contains("revocation was not checked") == true)
+        #expect(meaning(result, "SecCodeCheckValidity(anchor apple)", "-67050") == "not signed by Apple")
+        #expect(result.objects == [TouchedObject(name: "Alpha", identifier: "10")])
+    }
+
+    @Test("A signature that is replaced, self-made or absent is announced before the data")
+    func doubtfulSignatures() async {
+        let replaced = await signatureResult(["SecCodeCheckValidity": -67034, "SecCodeCopySigningInformation": Self.identity])
+        #expect(replaced.text.hasPrefix("macOS does not confirm this signature for the running program"))
+        let selfMade = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple)": -67050,
+            "SecCodeCheckValidity(anchor apple generic)": -67050, "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(selfMade.text.hasPrefix("No certificate issued by Apple backs this signature"))
+        let unsigned = await signatureResult(["SecCodeCheckValidity": -67062, "SecCodeCopySigningInformation": [:]])
+        #expect(unsigned.text.hasPrefix("The program's file on disk is not signed. If it was replaced"))
+        let borrowedTeam = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple)": -67050,
+            "SecCodeCheckValidity(anchor apple generic)": 0,
+            "SecCodeCheckValidity(certificate names the team)": -67050, "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(borrowedTeam.text.hasPrefix("The certificate does not confirm the team"))
+        let undecided = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple generic)": -67034,
+            "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(undecided.text.hasPrefix("Whether Apple issued the certificate could not be checked"))
+        #expect(!unsigned.isError)
+    }
+
+    @Test("A signature macOS does not give is an error that names the process and what the user can allow")
+    func unreadableSignature() async {
+        let result = await signatureResult(nil)
+        #expect(result.isError)
+        #expect(result.text.contains("Alpha (pid 10)"))
+        #expect(result.text.contains("Files & Folders"))
+        let absent = await call(ToolCatalog.processSignatureName, ["pid": 13], source: machine)
+        #expect(absent.text.contains("No process with pid 13"))
+    }
+
+    @Test("A process says whether its program was built for Intel or Apple silicon")
+    func processorType() {
+        #expect(FieldGuide.meaningsByField["p_cputype"]?(16_777_223)?.contains("Intel") == true)
+        #expect(FieldGuide.meaningsByField["p_cputype"]?(16_777_228)?.contains("Apple silicon") == true)
+        #expect(FieldGuide.meaningsByField["p_cputype"]?(1) == nil)
+    }
 }

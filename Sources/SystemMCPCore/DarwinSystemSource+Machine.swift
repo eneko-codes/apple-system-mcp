@@ -16,6 +16,9 @@ extension DarwinSystemSource {
         record["machdep.cpu.brand_string"] = .orFailure {
             .string(try SystemCalls.sysctlString("machdep.cpu.brand_string"))
         }
+        for name in ["hw.product", "hw.target"] {
+            record[name] = .orFailure { .string(try SystemCalls.sysctlString(name)) }
+        }
         record["hw.logicalcpu"] = .int(Int(try SystemCalls.sysctlInteger("hw.logicalcpu") as Int32))
         record["hw.memsize"] = NativeFields.integerValue(try SystemCalls.sysctlInteger("hw.memsize") as UInt64)
         record["hw.perflevel"] = .orFailure {

@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 public enum ToolError: Error, Equatable {
     case missingArgument(String)
@@ -6,6 +7,7 @@ public enum ToolError: Error, Equatable {
     case unknownTool(String)
     case processNotFound(pid: Int32)
     case argumentsUnreadable(pid: Int32, name: String, reason: String)
+    case signatureUnreadable(pid: Int32, name: String, function: String, code: Int32)
     case systemFailure(function: String, code: Int32)
     case timedOut(seconds: Int)
     case unknownArgument(name: String, tool: String, taken: [String])
@@ -14,6 +16,8 @@ public enum ToolError: Error, Equatable {
         switch self {
         case .processNotFound(let pid): return [TouchedObject(name: "pid \(pid)", identifier: String(pid))]
         case .argumentsUnreadable(let pid, let name, _):
+            return [TouchedObject(name: name, identifier: String(pid))]
+        case .signatureUnreadable(let pid, let name, _, _):
             return [TouchedObject(name: name, identifier: String(pid))]
         default: return []
         }
@@ -26,7 +30,8 @@ public enum ToolError: Error, Equatable {
                 The call did not finish within \(seconds) seconds and was abandoned. This \
                 server only reads, so nothing was changed.
 
-                A system call may be waiting on something that is not answering. Try again, \
+                A system call may be waiting on something that is not answering, or macOS may be \
+                showing the user a permission dialog. Try again, \
                 with a narrower filter if the tool takes one; system_status says whether the server still answers \
                 at all.
                 """
@@ -54,6 +59,15 @@ public enum ToolError: Error, Equatable {
 
         case .argumentsUnreadable(_, _, let reason):
             return "\(reason) system_get_process still reads its path and owner."
+
+        case .signatureUnreadable(let pid, let name, let function, let code):
+            let reason = SecCopyErrorMessageString(code, nil) as String? ?? "error code \(code)"
+            return """
+                macOS did not give the signature of \(name) (pid \(pid)): \(function) answered "\(reason)". \
+                This does not say that the program is unsigned. Its file may have been moved, replaced or deleted since it \
+                started, or macOS may be keeping this server out of the folder that holds it: the user can allow that \
+                folder in System Settings > Privacy & Security > Files & Folders. system_get_process shows the path.
+                """
 
         case .systemFailure(let function, let code):
             return """
