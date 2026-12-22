@@ -23,9 +23,10 @@ public struct DarwinSystemSource: SystemSource {
         var basic = proc_bsdinfo()
         let basicSize = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &basic, basicSize) == basicSize else {
-            return shortRecord(of: pid)
+            return shortRecord(of: pid)?.merging(processorType(of: pid)) { current, _ in current }
         }
         var record = NativeFields.record(of: basic)
+        record.merge(processorType(of: pid)) { current, _ in current }
         record[Field.executablePath] = executablePath(of: pid).map(Value.string) ?? .null
         record.merge(taskRecords(of: pid)) { current, _ in current }
 
@@ -39,6 +40,13 @@ public struct DarwinSystemSource: SystemSource {
         record["PROC_PIDLISTFDS_count"] =
             descriptorBytes > 0 ? .int(Int(descriptorBytes) / MemoryLayout<proc_fdinfo>.stride) : .null
         return record
+    }
+
+    private func processorType(of pid: Int32) -> Record {
+        var architecture = proc_archinfo()
+        let size = Int32(MemoryLayout<proc_archinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDARCHINFO, 0, &architecture, size) == size else { return [:] }
+        return ["p_cputype": .int(Int(architecture.p_cputype))]
     }
 
     public func childProcessIdentifiers(of pid: Int32) throws -> [Int32] {

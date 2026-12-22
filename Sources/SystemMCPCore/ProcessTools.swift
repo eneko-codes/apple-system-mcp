@@ -5,6 +5,7 @@ extension ToolCatalog {
     public static let processesName = "system_list_processes"
     public static let processName = "system_get_process"
     public static let processArgumentsName = "system_get_process_arguments"
+    public static let processSignatureName = "system_get_process_signature"
     public static let processLimitRange = 1...60
     public static let defaultProcessLimit = 25
     public static let childLimitRange = 1...400
@@ -64,6 +65,16 @@ extension ToolCatalog {
                 ], required: ["pid"]),
             annotations: .readOnly, effect: .read, on: "process")
     ) { try $0.processArguments($1, $2) }
+
+    static let processSignature = SystemTool(
+        Tool(
+            name: processSignatureName,
+            title: "Code signature of one process",
+            description: "Reads who signed the program that one process runs.",
+            inputSchema: Schema.object(
+                properties: ["pid": Schema.integer("Process id.", range: pidRange)], required: ["pid"]),
+            annotations: .readOnly, effect: .read, on: "process")
+    ) { try $0.processSignature($1, $2) }
 }
 
 extension SystemTools {
@@ -235,6 +246,24 @@ extension SystemTools {
                     + "\n\nArguments (values that look like secrets read \(ProcessArguments.redacted); a secret in an unusual form may still show):\n"
                     + window.text)
         }
+        return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
+    }
+
+    func processSignature(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
+        let pid = Int32(try arguments.requiredIdentifier("pid", in: ToolCatalog.pidRange))
+        guard let detail = try source.processDetail(pid: pid) else { throw ToolError.processNotFound(pid: pid) }
+        let name = Self.name(of: detail)
+        let signature: Record
+        do {
+            signature = try source.signature(pid: pid)
+        } catch SystemSourceError.callFailed(let function, let code) {
+            guard try source.processDetail(pid: pid) != nil else { throw ToolError.processNotFound(pid: pid) }
+            throw ToolError.signatureUnreadable(pid: pid, name: name, function: function, code: code)
+        }
+        let text = render(reading, signature.merging([
+            "pid": .int(Int(pid)), Field.processName: .string(name), Field.userName: .string(ownerName(of: detail)),
+            Field.executablePath: detail[Field.executablePath] ?? .null,
+        ]) { current, _ in current })
         return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
     }
 

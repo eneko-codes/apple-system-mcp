@@ -239,4 +239,38 @@ struct ResultsTests {
         #expect(FieldGuide.meaningsByField["e_tdev"]?(4_294_967_295) == "no controlling terminal")
         #expect(FieldGuide.meaningsByField["e_tdev"]?(268_435_456) == nil)
     }
+
+    @Test("A signature says who signed the program, how far it was checked, and names the process")
+    func signature() async {
+        let source = FakeSystemSource {
+            $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "proc_pidpath": "/Applications/Alpha.app/Contents/MacOS/Alpha"]
+            $0.details[11] = ["pbi_pid": 11, "pbi_uid": 501, "pbi_comm": "beta"]
+            $0.details[12] = ["pbi_pid": 12, "pbi_uid": 501, "pbi_comm": "gamma"]
+            $0.signatures[10] = [
+                "SecStaticCodeCheckValidity": 0,
+                "SecCodeCopySigningInformation": ["identifier": "com.example.alpha", "teamid": "INVENTED00", "flags": 0x10000],
+            ]
+            $0.signatures[11] = ["SecStaticCodeCheckValidity": -67062, "SecCodeCopySigningInformation": [:]]
+        }
+        let signed = await call(ToolCatalog.processSignatureName, ["pid": 10], source: source)
+        #expect(signed.json["process_name"]?.stringValue == "Alpha")
+        #expect(signed.json["SecCodeCopySigningInformation"]?.objectValue?["teamid"]?.stringValue == "INVENTED00")
+        #expect(meaning(signed, "SecCodeCopySigningInformation.flags", "65536") == "hardened runtime")
+        #expect(meaning(signed, "SecStaticCodeCheckValidity", "0")?.contains("were not checked") == true)
+        #expect(signed.objects == [TouchedObject(name: "Alpha", identifier: "10")])
+        let unsigned = await call(ToolCatalog.processSignatureName, ["pid": 11], source: source)
+        #expect(!unsigned.isError)
+        #expect(meaning(unsigned, "SecStaticCodeCheckValidity", "-67062")?.contains("not signed") == true)
+        let unreadable = await call(ToolCatalog.processSignatureName, ["pid": 12], source: source)
+        #expect(unreadable.isError)
+        #expect(unreadable.text.contains("gamma (pid 12)"))
+        #expect(await call(ToolCatalog.processSignatureName, ["pid": 13], source: source).text.contains("No process with pid 13"))
+    }
+
+    @Test("A process says whether its program was built for Intel or Apple silicon")
+    func processorType() {
+        #expect(FieldGuide.meaningsByField["p_cputype"]?(16_777_223)?.contains("Intel") == true)
+        #expect(FieldGuide.meaningsByField["p_cputype"]?(16_777_228)?.contains("Apple silicon") == true)
+        #expect(FieldGuide.meaningsByField["p_cputype"]?(1) == nil)
+    }
 }

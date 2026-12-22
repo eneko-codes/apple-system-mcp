@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 public enum ToolError: Error, Equatable {
     case missingArgument(String)
@@ -6,6 +7,7 @@ public enum ToolError: Error, Equatable {
     case unknownTool(String)
     case processNotFound(pid: Int32)
     case argumentsUnreadable(pid: Int32, name: String, reason: String)
+    case signatureUnreadable(pid: Int32, name: String, function: String, code: Int32)
     case systemFailure(function: String, code: Int32)
     case timedOut(seconds: Int)
     case unknownArgument(name: String, tool: String, taken: [String])
@@ -14,6 +16,8 @@ public enum ToolError: Error, Equatable {
         switch self {
         case .processNotFound(let pid): return [TouchedObject(name: "pid \(pid)", identifier: String(pid))]
         case .argumentsUnreadable(let pid, let name, _):
+            return [TouchedObject(name: name, identifier: String(pid))]
+        case .signatureUnreadable(let pid, let name, _, _):
             return [TouchedObject(name: name, identifier: String(pid))]
         default: return []
         }
@@ -54,6 +58,14 @@ public enum ToolError: Error, Equatable {
 
         case .argumentsUnreadable(_, _, let reason):
             return "\(reason) system_get_process still reads its path and owner."
+
+        case .signatureUnreadable(let pid, let name, let function, let code):
+            let reason = SecCopyErrorMessageString(code, nil) as String? ?? "error code \(code)"
+            return """
+                macOS did not give the signature of \(name) (pid \(pid)): \(function) answered "\(reason)". \
+                This does not say that the program is unsigned. Its file may have been moved, replaced or deleted \
+                since it started; system_get_process shows its path.
+                """
 
         case .systemFailure(let function, let code):
             return """

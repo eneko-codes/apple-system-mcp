@@ -2,19 +2,19 @@
 
 ## Data rule
 
-The server only reads. Everything it reads is live state of the machine it runs on: which programs are running, who owns them, what they have open, where they listen, how they are invoked.
+The server only reads. Everything it reads is live state of the machine it runs on: which programs are running, who owns them, what they have open, where they listen, how they are invoked, who signed them, and which network configuration is in use.
 
 Tests run against fakes: `FakeSystemSource`, an in-memory machine with invented processes, paths and addresses. Never the owner's real process table.
 
-`DarwinSelfTests` is the one narrow exception, because a fake cannot catch a wrong name, a mis-decoded structure or a miscounted buffer. It reads only the test process itself (its own counters, identity, arguments, name and the sockets it opens) and machine-wide totals that carry no names, paths or contents. It must never list another process, read another process's sockets or arguments, or read a volume's name.
+`DarwinSelfTests` is the one narrow exception, because a fake cannot catch a wrong name, a mis-decoded structure or a miscounted buffer. It reads only the test process itself (its own counters, identity, signature, arguments, name and the sockets it opens) and machine-wide totals that carry no names, paths or contents. It must never list another process, read another process's sockets or arguments, or read a volume's name.
 
-Debugging against live data is the owner's call, never yours: ask once, as an explicit choice, saying exactly what you will run, which live data it touches and what it creates. `system_list_processes` names and shows the owner of every running program, `system_list_connections` names the programs listening on ports, `system_get_process_arguments` returns command lines. The battery, the power adapter, the assertions, the scheduled events and the storage drivers are not read by any test either.
+Debugging against live data is the owner's call, never yours: ask once, as an explicit choice, saying exactly what you will run, which live data it touches and what it creates. `system_list_processes` names and shows the owner of every running program, `system_list_connections` names the programs listening on ports, `system_get_process_arguments` returns command lines. The battery, the power adapter, the assertions, the scheduled events and the storage drivers and the network configuration are not read by any test either.
 
 The data lives in the kernel, not in files, so `$TMPDIR` is no fixture: a double is the only one.
 
 ## What this is
 
-A local MCP server (Swift 6, stdio) that reads the state of a Mac through libproc, sysctl, Mach, `getifaddrs`, `getfsstat`, IOKit and `ProcessInfo`. No Apple events, no helper programs, no shell, no network, no write except the call log, no user configuration and no third-party dependency: the MCP protocol is `MCPServer.swift` over Foundation.
+A local MCP server (Swift 6, stdio) that reads the state of a Mac through libproc, sysctl, Mach, `getifaddrs`, `getfsstat`, IOKit, SystemConfiguration, Security and `ProcessInfo`. No Apple events, no helper programs, no shell, no network, no write except the call log, no user configuration and no third-party dependency: the MCP protocol is `MCPServer.swift` over Foundation.
 
 ## Not sandboxed, deliberately
 
@@ -22,11 +22,11 @@ The App Sandbox stops `proc_listallpids` (error 1), and with it every list of pr
 
 ## System interfaces
 
-Apple publishes no online reference for libproc or the Mach host calls; their contract is the public SDK header (`$(xcrun --show-sdk-path)/usr/include`). IOKit's power interfaces are documented in `IOPowerSources.h`, `IOPSKeys.h`, `IOPMLib.h` and `IOPM.h` under `IOKit.framework/Headers`. The BSD calls have manual pages, archived [here](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/).
+Apple publishes no online reference for libproc or the Mach host calls; their contract is the public SDK header (`$(xcrun --show-sdk-path)/usr/include`). IOKit's power interfaces are documented in `IOPowerSources.h`, `IOPSKeys.h`, `IOPMLib.h` and `IOPM.h` under `IOKit.framework/Headers`. The configuration store is documented in `SCDynamicStore*.h` and `SCSchemaDefinitions.h`, code signatures in `SecCode.h`, `SecStaticCode.h` and `CSCommon.h`; what those headers leave open is in Apple's published `Security` source. The BSD calls have manual pages, archived [here](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/).
 
 ## Native surface used
 
-`proc_listallpids`, `proc_pidinfo` (`PROC_PIDT_SHORTBSDINFO`, `PROC_PIDTBSDINFO`, `PROC_PIDTASKINFO`, `PROC_PIDVNODEPATHINFO`, `PROC_PIDLISTFDS`), `proc_pidfdinfo` (`PROC_PIDFDSOCKETINFO`), `proc_pidpath`, `proc_pid_rusage` (`RUSAGE_INFO_V6`), `proc_listchildpids`, `KERN_PROCARGS2`; sysctl (`kern.*`, `hw.*`, `vm.swapusage`, `kern.memorystatus_vm_pressure_level`, `NET_RT_IFLIST2`, `IFMIB_IFDATA`); `host_processor_info`, `host_statistics64`, `host_page_size`, `getloadavg`; `getifaddrs`, `getfsstat`; `IOPSCopyPowerSourcesInfo` and its siblings, `IOPSCopyExternalPowerAdapterDetails`, `IOPMCopyBatteryInfo`, `IOPMCopyAssertionsByProcess`, `IOPMCopyAssertionsStatus`, `IOPMCopyScheduledPowerEvents`, `IOPMGetThermalWarningLevel`, `IOPMCopyCPUPowerStatus`; `IOBlockStorageDriver` statistics from the I/O registry; `ProcessInfo.thermalState`.
+`proc_listallpids`, `proc_pidinfo` (`PROC_PIDT_SHORTBSDINFO`, `PROC_PIDTBSDINFO`, `PROC_PIDTASKINFO`, `PROC_PIDVNODEPATHINFO`, `PROC_PIDARCHINFO`, `PROC_PIDLISTFDS`), `proc_pidfdinfo` (`PROC_PIDFDSOCKETINFO`), `proc_pidpath`, `proc_pid_rusage` (`RUSAGE_INFO_V6`), `proc_listchildpids`, `KERN_PROCARGS2`; sysctl (`kern.*`, `hw.*`, `vm.swapusage`, `kern.memorystatus_vm_pressure_level`, `NET_RT_IFLIST2`, `IFMIB_IFDATA`); `host_processor_info`, `host_statistics64`, `host_page_size`, `getloadavg`; `getifaddrs`, `getfsstat`; `IOPSCopyPowerSourcesInfo` and its siblings, `IOPSCopyExternalPowerAdapterDetails`, `IOPMCopyBatteryInfo`, `IOPMCopyAssertionsByProcess`, `IOPMCopyAssertionsStatus`, `IOPMCopyScheduledPowerEvents`, `IOPMGetThermalWarningLevel`, `IOPMCopyCPUPowerStatus`; `IOBlockStorageDriver` statistics from the I/O registry; `SCDynamicStoreCopyMultiple`, `SCDynamicStoreCopyProxies`; `SecCodeCopyGuestWithAttributes`, `SecCodeCopyStaticCode`, `SecStaticCodeCheckValidity`, `SecCodeCopySigningInformation`; `ProcessInfo.thermalState` and `isLowPowerModeEnabled`.
 
 ## Native surface not used
 
@@ -40,7 +40,10 @@ Grounded in the SDK headers and in `sysctl` run on this machine, not in recollec
 - **CPU frequency.** `hw.cpufrequency` is empty on Apple silicon.
 - **The battery's registry entry** (`AppleSmartBattery`). The cycle count comes from `IOPMCopyBatteryInfo` (`kIOBatteryCycleCountKey`), which `IOPMLib.h` documents as supported but not recommended; it is passed through raw when the Mac publishes it.
 - **Sensors, GPU figures and machine-wide energy.** The per-process energy counters of `rusage_info_v6` are passed through.
-- **Serial numbers.** `kIOPSHardwareSerialNumberKey`, `kIOPSPowerAdapterSerialNumberKey`, `kIOPSVendorDataKey` and `kIOPMPSSerialKey`, and any other key whose name contains "serial", are withheld from every pass-through (`DarwinSystemSource.isWithheld`). The word rule exists because the adapter on a real Mac published its serial number as `SerialString`, a name no header gives. A drive's model, serial number and SMART data are not read; a drive is named by the BSD name of its whole-disk `IOMedia`.
+- **Certificates and entitlements in a signature.** `SecCodeCopySigningInformation` returns them; `DarwinSystemSource.signatureKeys` keeps the identifier, team, flags and platform identifier only, because certificates carry legal names.
+- **`hw.model` and `hw.machine`**: deprecated in `sys/sysctl.h` for `hw.target` and `hw.product`.
+- **Proxy credentials.** The `*User` keys, the auto-configuration script and the credentials of its address are removed in `NetworkConfigurationTools.swift`, at every depth, because the proxies of one interface are nested under a key no header names.
+- **Serial numbers.** `kIOPSHardwareSerialNumberKey`, `kIOPSPowerAdapterSerialNumberKey`, `kIOPSVendorDataKey` and `kIOPMPSSerialKey`, and any other key whose name contains "serial", are withheld from every power pass-through (`DarwinSystemSource.isWithheld`). The word rule exists because the adapter on a real Mac published its serial number as `SerialString`, a name no header gives. A drive's model, serial number and SMART data are not read; a drive is named by the BSD name of its whole-disk `IOMedia`.
 - **Interface counters from `getifaddrs` or `NET_RT_IFLIST2`.** macOS gives a process without its private statistics entitlement byte counts cut to 32 bits and rounded to 1,024 there. They come from `IFMIB_IFDATA`, which gives them whole; `DarwinSelfTests` holds that.
 - **`host_statistics` with `HOST_VM_INFO`** (32-bit counters); `host_statistics64` is used.
 - **`statfs64`, `fstatfs64`, `getfsstat64`, `getmntinfo64`**: deprecated since macOS 10.6 in `sys/mount.h`.
@@ -59,11 +62,14 @@ Grounded in the SDK headers and in `sysctl` run on this machine, not in recollec
 - **A key can mean two things.** `Current` is milliamps in `IOPSGetPowerSourceDescription` and the charge in `IOPMCopyBatteryInfo`; `FieldGuide` qualifies such a key with the top-level field that holds it.
 - **A 64-bit value that does not fit `Int`** becomes decimal text in the result, never a wrapped number.
 
+- **`SecCodeCopySigningInformation` validates the certificate chain on its own and may go online.** `SecStaticCodeCheckValidity` with `kSecCSNoNetworkAccess` comes first on the same object: it stores the flag and the outcome, and the later call reuses both.
+- **The global DNS entry is not all of DNS.** A VPN that answers only for its own domains appears in its service's entry, with `SupplementalMatchDomains`.
+
 ## Architecture
 
 `SystemSource` is the only door to the machine. `DarwinSystemSource` implements it over the C interfaces and returns `Record`s (`[String: Value]`) whose keys are the system's own names. C structures are converted by `NativeFields.record(of:)`, which reflects over the imported structure, so a member is named exactly as the header names it and nothing is listed by hand; a member whose name contains `reserved` or `rfu` is skipped. Property-list values are converted by `NativeFields.value(coreFoundation:)`. `Field` holds the few keys the tools filter and sort on.
 
-A tool is one `SystemTool`: its definition and its function, declared together in the file of its area (`ProcessTools`, `NetworkTools`, `StorageTools`, `PowerTools`, `MachineTools`, `ServerTools`) and listed once in `ToolCatalog.tools`.
+A tool is one `SystemTool`: its definition and its function, declared together in the file of its area (`ProcessTools`, `NetworkTools`, `NetworkConfigurationTools`, `StorageTools`, `PowerTools`, `MachineTools`, `ServerTools`) and listed once in `ToolCatalog.tools`.
 
 `SystemTools.render` adds `units` and `meanings` to every result from `FieldGuide`. A unit or a code goes there only from an SDK header or Apple's published kernel source; a field without one is left out. A reading that may fail inside a larger result goes through `Value.orFailure`, never `try?`. `SystemTools.paged` requires the sentence that explains an empty listing.
 

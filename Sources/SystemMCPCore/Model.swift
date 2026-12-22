@@ -28,6 +28,7 @@ public enum Field {
     public static let busName = "BSD Name"
     public static let processName = "process_name"
     public static let schedulingProcess = "appPID"
+    public static let serviceName = "service_name"
     public static let parentProcessName = "parent_process_name"
 }
 

@@ -76,7 +76,7 @@ struct CatalogueTests {
         for tool in ToolCatalog.all() {
             guard case .object(let schema) = tool.inputSchema else { continue }
             let required = schema["required"]?.arrayValue?.compactMap(\.stringValue) ?? []
-            #expect(required == ([ToolCatalog.processName, ToolCatalog.processArgumentsName].contains(tool.name) ? ["pid"] : []))
+            #expect(required == ([ToolCatalog.processName, ToolCatalog.processArgumentsName, ToolCatalog.processSignatureName].contains(tool.name) ? ["pid"] : []))
         }
     }
 

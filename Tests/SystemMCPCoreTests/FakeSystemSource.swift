@@ -24,6 +24,9 @@ final class FakeSystemSource: SystemSource {
         var events: [Value] = []
         var thermal: Record = [:]
         var disks: [Record] = []
+        var networkStore: [String: Record] = [:]
+        var proxies: Value = .object([:])
+        var signatures: [Int32: Record] = [:]
     }
 
     let state = Mutex(State())
@@ -80,6 +83,17 @@ final class FakeSystemSource: SystemSource {
     func scheduledPowerEvents() throws -> [Value] { state.withLock { $0.events } }
     func thermal() throws -> Record { state.withLock { $0.thermal } }
     func disks() throws -> [Record] { state.withLock { $0.disks } }
+    func networkConfiguration() throws -> (store: [String: Record], proxies: Value) {
+        state.withLock { ($0.networkStore, $0.proxies) }
+    }
+    func signature(pid: Int32) throws -> Record {
+        try state.withLock {
+            guard let signature = $0.signatures[pid] else {
+                throw SystemSourceError.callFailed(function: "SecCodeCopyGuestWithAttributes", code: -67065)
+            }
+            return signature
+        }
+    }
 }
 
 enum Sample {

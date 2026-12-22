@@ -92,6 +92,7 @@ extension DarwinSystemSource {
     public func thermal() throws -> Record {
         [
             "ProcessInfo.thermalState": .string(Self.thermalStateName(ProcessInfo.processInfo.thermalState)),
+            "ProcessInfo.isLowPowerModeEnabled": .bool(ProcessInfo.processInfo.isLowPowerModeEnabled),
             "IOPMGetThermalWarningLevel": .orFailure {
                 var level: UInt32 = 0
                 let status = IOPMGetThermalWarningLevel(&level)

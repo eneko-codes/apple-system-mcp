@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import IOKit.ps
 import IOKit.pwr_mgt
+import Security
 
 enum FieldGuide {
 
@@ -125,6 +126,17 @@ enum FieldGuide {
         "pbi_status": processStatus, "pbsi_status": processStatus,
         "pbi_flags": processFlags, "pbsi_flags": processFlags,
         "e_tdev": { UInt32(exactly: $0) == .max ? "no controlling terminal" : nil },
+        "p_cputype": {
+            [
+                Int(CPU_TYPE_X86_64): "built for Intel (x86_64); runs through Rosetta on Apple silicon",
+                Int(CPU_TYPE_ARM64): "built for Apple silicon (arm64)",
+            ][$0]
+        },
+        "SecStaticCodeCheckValidity": signatureValidity,
+        "SecCodeCopySigningInformation.\(kSecCodeInfoFlags)": signatureFlags,
+        "SecCodeCopySigningInformation.\(kSecCodeInfoPlatformIdentifier)": {
+            $0 == 0 ? nil : "signed by Apple as part of a macOS release"
+        },
         "soi_kind": { [SOCKINFO_IN: "internet socket", SOCKINFO_TCP: "TCP socket"][$0] },
         "soi_family": { [Int(AF_INET): "IPv4", Int(AF_INET6): "IPv6"][$0] },
         "soi_type": { [Int(SOCK_STREAM): "stream", Int(SOCK_DGRAM): "datagram"][$0] },
@@ -183,6 +195,24 @@ enum FieldGuide {
             (PROC_FLAG_PA_SUSP, "suspended for lack of resources"),
             (PROC_FLAG_PSUGID, "changed privileges since it was executed"), (PROC_FLAG_EXEC, "has called exec"),
         ])
+    }
+
+    @Sendable private static func signatureValidity(_ code: Int) -> String? {
+        if code == Int(errSecSuccess) {
+            return "the signature on disk is valid; whether it was revoked and whether the program's files still match it were not checked"
+        }
+        return Int32(exactly: code).flatMap { SecCopyErrorMessageString($0, nil) as String? }
+    }
+
+    @Sendable private static func signatureFlags(_ code: Int) -> String? {
+        let names: [(SecCodeSignatureFlags, String)] = [
+            (.host, "may host other code"), (.adhoc, "ad hoc: signed by nobody"),
+            (.forceHard, "refuses what would invalidate it"), (.forceKill, "killed if it becomes invalid"),
+            (.forceExpiration, "certificate expiry is checked"), (.restrict, "restricted library loading"),
+            (.enforcement, "code signing enforced"), (.libraryValidation, "library validation"),
+            (.runtime, "hardened runtime"), (.linkerSigned, "signed by the linker"),
+        ]
+        return flags(code, names.map { (Int32(bitPattern: $0.0.rawValue), $0.1) })
     }
 
     @Sendable private static func interfaceFlags(_ code: Int) -> String? {

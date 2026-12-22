@@ -20,6 +20,7 @@ struct DarwinSelfTests {
         #expect((before["PROC_PIDLISTFDS_count"]?.intValue ?? 0) >= 3)
         #expect(before["pvi_cdir.vip_path"]?.stringValue?.hasPrefix("/") == true)
         #expect(before["pbi_comm"]?.stringValue?.isEmpty == false)
+        #expect(before["p_cputype"]?.intValue == Int(CPU_TYPE_ARM64))
 
         let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         var sink = 0.0
@@ -157,6 +158,10 @@ struct DarwinSelfTests {
         #expect(machine["vm.swapusage"]?.objectValue?["xsu_total"] != nil)
         #expect(machine["getloadavg"]?.arrayValue?.count == 3)
         #expect(machine["kern.memorystatus_vm_pressure_level"]?.intValue != nil)
+        for name in ["hw.product", "hw.target"] {
+            let value = machine[name]?.stringValue ?? ""
+            #expect(!value.isEmpty && !value.hasPrefix("not "), "\(name) is not readable")
+        }
     }
 
     @Test("Interface byte counters are whole, not the rounded ones macOS gives through the interface list")
@@ -173,6 +178,24 @@ struct DarwinSelfTests {
     func thermal() throws {
         let state = try source.thermal()["ProcessInfo.thermalState"]?.stringValue
         #expect(["nominal", "fair", "serious", "critical"].contains(state))
+        #expect(try source.thermal()["ProcessInfo.isLowPowerModeEnabled"]?.boolValue != nil)
+    }
+
+    @Test("This process's own signature is read with its identifier, and without certificates")
+    func ownSignature() throws {
+        let signature = try source.signature(pid: getpid())
+        #expect(signature["SecStaticCodeCheckValidity"]?.intValue != nil)
+        let information = try #require(signature["SecCodeCopySigningInformation"]?.objectValue)
+        #expect(information["identifier"]?.stringValue?.isEmpty == false)
+        #expect(information["flags"]?.intValue != nil)
+        #expect(Set(information.keys).isSubset(of: ["identifier", "teamid", "flags", "platform-identifier"]))
+        #expect(throws: SystemSourceError.self) { try source.signature(pid: 2_000_000_000) }
+    }
+
+    @Test("The keys asked of the configuration store are the ones the tool reads")
+    func networkKeys() {
+        #expect(DarwinSystemSource.networkGlobalKeys == NetworkStoreKey.globals)
+        #expect(DarwinSystemSource.networkServicePatterns == ["State:/Network/Service/[^/]+/DNS", "Setup:/Network/Service/[^/]+"])
     }
 
     @Test("The thermal state names cover every case")

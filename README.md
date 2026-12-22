@@ -1,8 +1,8 @@
 # apple-system-mcp
 
-A local MCP server, written in Swift, that lets Claude read the state of this Mac: processes, CPU, memory, network interfaces, mounted volumes, open sockets, the battery, the power adapter, power assertions, scheduled power events, the thermal state and storage activity. It ships as a Claude extension.
+A local MCP server, written in Swift, that lets Claude read the state of this Mac: processes, code signatures, CPU, memory, network interfaces, DNS, router and proxies, mounted volumes, open sockets, the battery, the power adapter, power assertions, scheduled power events, the thermal state and storage activity. It ships as a Claude extension.
 
-It calls the system's own interfaces directly (libproc, sysctl, Mach, `getifaddrs`, `getfsstat`, IOKit and `ProcessInfo`) with no helper programs, no shell, no network, no write of any kind and no third-party code: the package has no dependencies, and the MCP protocol over stdio is implemented here with Foundation. There is nothing to configure.
+It calls the system's own interfaces directly (libproc, sysctl, Mach, `getifaddrs`, `getfsstat`, IOKit, SystemConfiguration, Security and `ProcessInfo`) with no helper programs, no shell, no network, no write of any kind and no third-party code: the package has no dependencies, and the MCP protocol over stdio is implemented here with Foundation. There is nothing to configure.
 
 Not affiliated with or endorsed by Apple Inc.
 
@@ -23,21 +23,31 @@ Every result holds `timestamp`, `mach_continuous_time` and `mach_timebase_info`.
 | Tool | What it reads |
 |---|---|
 | `system_status` | That the server runs and how many processes it can see and read. |
-| `system_get_overview` | sysctl, `host_processor_info`, `host_statistics64`, `host_page_size` and `getloadavg`: version, boot time, chip, per-core ticks, every `vm_statistics64` field, swap, memory pressure level, load. |
+| `system_get_overview` | sysctl, `host_processor_info`, `host_statistics64`, `host_page_size` and `getloadavg`: Mac model (`hw.product`, `hw.target`), version, boot time, chip, per-core ticks, every `vm_statistics64` field, swap, memory pressure level, load. |
 | `system_list_processes` | `proc_listallpids`, `PROC_PIDT_SHORTBSDINFO`, `PROC_PIDTASKINFO`, `proc_pid_rusage`: the `pbsi_*` fields, path, process and parent names, owner name and the raw `pti_*` and `ri_*` counters. Filters `name_contains`, `user`, `parent_pid`; sort by `cpu_time`, `memory`, `name` or `pid`. |
-| `system_get_process` | One pid: every `pbi_*`, `pti_*` and `ri_*` field, working directory, descriptor count and named child pids. |
+| `system_get_process` | One pid: every `pbi_*`, `pti_*` and `ri_*` field, whether the program is built for Intel or Apple silicon (`PROC_PIDARCHINFO`), working directory, descriptor count and named child pids. |
 | `system_get_process_arguments` | One pid: the command line (`KERN_PROCARGS2`) with likely secrets masked. |
+| `system_get_process_signature` | One pid: `SecCodeCopySigningInformation` (signing identifier, team, flags and whether the program is part of macOS) and `SecStaticCodeCheckValidity`. |
 | `system_list_network` | `NET_RT_IFLIST2` (`if_msghdr2`), `IFMIB_IFDATA` (the 64-bit `if_data64`) and `getifaddrs`. Down or idle interfaces only with `include_inactive`. |
+| `system_get_network_configuration` | `SCDynamicStoreCopyMultiple` (primary interface, router and DNS servers in use, and the DNS servers a service such as a VPN has for its own domains) and `SCDynamicStoreCopyProxies`. |
 | `system_list_volumes` | `getfsstat` with `MNT_NOWAIT`: every `statfs` field. Volumes that macOS hides from browsing (`MNT_DONTBROWSE`), other than the data volume, only with `include_hidden`. |
 | `system_list_connections` | `PROC_PIDLISTFDS` and `PROC_PIDFDSOCKETINFO`: sockets with the owning pid and its name. Filters `state`, `protocol`, `pid`, `port`. |
 | `system_get_battery` | `IOPSGetPowerSourceDescription` (every key), `IOPSGetProvidingPowerSourceType`, `IOPSGetTimeRemainingEstimate` and `IOPMCopyBatteryInfo` (which carries the cycle count where the Mac publishes it). |
 | `system_get_power_adapter` | `IOPSCopyExternalPowerAdapterDetails`: watts, current, source. |
 | `system_list_power_assertions` | `IOPMCopyAssertionsByProcess` and `IOPMCopyAssertionsStatus`, each process with its name; filter `pid`. |
 | `system_list_scheduled_power_events` | `IOPMCopyScheduledPowerEvents`: time, app and type of each event, with the name of the process that scheduled it. |
-| `system_get_thermal_state` | `ProcessInfo.thermalState`, `IOPMGetThermalWarningLevel` and `IOPMCopyCPUPowerStatus`. |
+| `system_get_thermal_state` | `ProcessInfo.thermalState`, `ProcessInfo.isLowPowerModeEnabled`, `IOPMGetThermalWarningLevel` and `IOPMCopyCPUPowerStatus`. |
 | `system_list_disk_io_statistics` | The `Statistics` dictionary of each `IOBlockStorageDriver`, named by its BSD Name. |
 
 Every tool only reads, and each is its own permission switch in Claude. Listings come in pages (`limit`, `offset`) and say before the data how much they left out. Serial numbers of batteries and of the power adapter are withheld: any key whose name contains "serial" is left out of those readings.
+
+`system_get_network_configuration` withholds proxy user names, proxy auto-configuration scripts, and the user, password, query and fragment of a proxy configuration address, and says when it did.
+
+## Code signatures
+
+`system_get_process_signature` reads the signature of the program's file on disk and checks that the signature itself is valid. It does not check whether the certificate was revoked or whether the rest of the file still matches, because the first needs the network and the second reads the whole program. The team identifier says which developer account signed it; the certificates, which carry legal names, are not returned. A program that is part of macOS has a platform identifier instead of a team.
+
+It is a tool of its own because it is the only one that opens a file. It asks for the signature with `kSecCSNoNetworkAccess` first, since `SecCodeCopySigningInformation` alone validates the certificate chain and may let macOS go online.
 
 ## Command-line arguments
 
@@ -54,7 +64,7 @@ A secret in any other form, such as a bare password in a position no flag names,
 
 ## What it can reach
 
-It reads the machine and asks macOS for no permission: no dialog appears at any time. macOS lets an ordinary process list every process with its name, path, owner and parent, but read the CPU, memory, descriptors and sockets only of processes owned by the same user; for the others the `pti_*` and `ri_*` fields are absent, the result says which process or how many rows are affected, and `system_status` reports the split. It writes only its own log.
+It reads the machine and needs no permission from macOS. One tool can make a dialog appear: `system_get_process_signature` opens the program's file, so macOS may ask for access when that file is in a folder it protects, such as Documents or an external drive. macOS lets an ordinary process list every process with its name, path, owner and parent, but read the CPU, memory, descriptors and sockets only of processes owned by the same user; for the others the `pti_*` and `ri_*` fields are absent, the result says which process or how many rows are affected, and `system_status` reports the split. It writes only its own log.
 
 ## Why it is outside the App Sandbox
 
@@ -85,6 +95,7 @@ The tests run against an in-memory double of the machine. A small suite reads on
 - **No CPU frequency.** `hw.cpufrequency` is empty on Apple silicon.
 - **No per-process network traffic and no GPU figures.**
 - **Energy is per process only.** `system_get_process` passes through the kernel's own counters (`ri_energy_nj`, `ri_billed_energy` and similar, in nanojoules). There is no figure for the whole machine.
+- **No Intel process was read.** The processor type of a program running through Rosetta follows Apple's published kernel source, which records the type the file was built for.
 - **A pid is a moment in time.** Pids are reused. Use a pid right after listing it.
 - **Rates are yours to take**, from two readings.
 - **Each page is a new reading**, so a row can move between two pages when processes are ordered by CPU time. Order by pid or name to see each process exactly once.
