@@ -51,7 +51,7 @@ extension SystemTools {
         let configuration = try source.networkConfiguration()
         let store = Self.entriesInUse(of: configuration.store)
         var withheld: Set<String> = []
-        let proxies = Self.withoutSecrets(configuration.proxies, withheld: &withheld)
+        let proxies = Self.withoutSecrets(configuration.proxies, withheld: &withheld) ?? .null
 
         let routes = [NetworkStoreKey.globalIPv4, NetworkStoreKey.globalIPv6].compactMap { store[$0] }
         var notices = arguments.notices
@@ -80,9 +80,10 @@ extension SystemTools {
     private static func entriesInUse(of store: [String: Record]) -> [String: Record] {
         func named(_ entry: Record, service: String?) -> Record {
             guard let service else { return entry }
+            let settings = store[NetworkStoreKey.setup(ofService: service)]
             let name =
-                store[NetworkStoreKey.setup(ofService: service)]?[kSCPropUserDefinedName as String]
-                ?? "none: this service is not in the network settings, so a running program made it"
+                settings?[kSCPropUserDefinedName as String]
+                ?? .string(settings == nil ? "none: not in the network settings" : "none given in the network settings")
             return entry.merging([Field.serviceName: name]) { current, _ in current }
         }
         var entries: [String: Record] = [:]
@@ -99,34 +100,36 @@ extension SystemTools {
         return entries
     }
 
-    private static func withoutSecrets(_ value: Value, withheld: inout Set<String>) -> Value {
+    private static func withoutSecrets(
+        _ value: Value, field: String = "", withheld: inout Set<String>
+    ) -> Value? {
         switch value {
         case .object(let fields):
             var kept: Record = [:]
-            for (field, entry) in fields {
-                if withheldProxyKeys.contains(field) {
-                    withheld.insert(field)
-                } else if field == configurationURLKey {
-                    let address = entry.stringValue ?? ""
-                    let origin = webOrigin(of: address)
-                    kept[field] = origin.map(Value.string)
-                    if origin == nil {
-                        withheld.insert(field)
-                    } else if origin != address {
-                        withheld.insert("everything after the host in \(field)")
-                    }
-                } else if entry.stringValue?.contains("@") == true {
-                    withheld.insert(field)
-                } else {
-                    kept[field] = withoutSecrets(entry, withheld: &withheld)
-                }
-            }
+            for (name, entry) in fields { kept[name] = withoutSecrets(entry, field: name, withheld: &withheld) }
             return .object(kept)
         case .array(let entries):
-            return .array(entries.map { withoutSecrets($0, withheld: &withheld) })
+            return .array(entries.compactMap { withoutSecrets($0, field: field, withheld: &withheld) })
+        case _ where withheldProxyKeys.contains(field):
+            withheld.insert(field)
+            return nil
+        case .string(let address) where field == configurationURLKey:
+            guard let origin = webOrigin(of: address) else {
+                withheld.insert(field)
+                return nil
+            }
+            if origin != address { withheld.insert("all but the scheme, host and port of \(field)") }
+            return .string(origin)
+        case .string(let text) where !isPlainHostPattern(text):
+            withheld.insert(field)
+            return nil
         default:
             return value
         }
+    }
+
+    private static func isPlainHostPattern(_ text: String) -> Bool {
+        text.allSatisfy { $0.isLetter || $0.isNumber || ".-_*:/[] ".contains($0) }
     }
 
     private static func webOrigin(of address: String) -> String? {
@@ -149,7 +152,9 @@ extension SystemTools {
             }
             return .object(kept)
         case .array(let entries):
-            let shown = Array(entries.dropFirst(offset).prefix(limit))
+            let shown = entries.enumerated().dropFirst(offset).prefix(limit).map { index, entry in
+                listsPaged(entry, limit: limit, offset: offset, path: path + [String(index)], notices: &notices)
+            }
             let things = "entries of \(path.dropFirst().joined(separator: " > "))"
             if let position = Notice.page(offset: offset, count: shown.count, total: entries.count, things: things) {
                 notices.append(position)

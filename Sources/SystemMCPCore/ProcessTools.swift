@@ -269,18 +269,27 @@ extension SystemTools {
     }
 
     private static func signatureNotices(_ signature: Record) -> [String] {
+        func reason(_ code: Int) -> String {
+            FieldGuide.securityMessage(code, success: "") ?? "error code \(code)"
+        }
         let information = signature[SignatureCheck.information]?.objectValue ?? [:]
-        guard information[kSecCodeInfoIdentifier as String] != nil else { return ["The program is not signed."] }
-        if let code = signature[SignatureCheck.running]?.intValue, code != 0 {
-            let reason = FieldGuide.securityMessage(code, success: "") ?? "error code \(code)"
+        guard information[kSecCodeInfoIdentifier as String] != nil else {
             return [
-                "macOS does not confirm this signature for the running program (\(reason)). The identifier, team and flags come from the file now on disk, which may not be the program that is running."
+                "The program's file on disk is not signed. If it was replaced after the program started, this says nothing about the running program."
             ]
         }
-        if signature[SignatureCheck.appleIssued]?.intValue != 0 {
+        if let code = signature[SignatureCheck.running]?.intValue, code != 0 {
+            return [
+                "macOS does not confirm this signature for the running program (\(reason(code))). The identifier, team and flags come from the file now on disk, which may not be the program that is running."
+            ]
+        }
+        let issued = signature[SignatureCheck.appleIssued]?.intValue ?? 0
+        if issued == Int(errSecCSReqFailed) {
             return ["No certificate issued by Apple backs this signature: the identifier and team are only what the signer wrote."]
         }
-        return []
+        if issued != 0 { return ["Whether Apple issued the certificate could not be checked (\(reason(issued)))."] }
+        let team = signature[SignatureCheck.team]?.intValue ?? 0
+        return team == 0 ? [] : ["The certificate does not confirm the team: the team is only what the signer wrote."]
     }
 
     static func argumentListing(_ arguments: [String]) -> String {

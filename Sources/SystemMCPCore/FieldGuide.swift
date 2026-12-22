@@ -141,6 +141,10 @@ enum FieldGuide {
                 $0, success: "signed by Apple or with a certificate Apple issued",
                 unmet: "not signed with a certificate Apple issued")
         },
+        SignatureCheck.team: {
+            securityMessage(
+                $0, success: "Apple's certificate confirms the team", unmet: "the certificate does not confirm the team")
+        },
         "SecCodeCopySigningInformation.\(kSecCodeInfoFlags)": signatureFlags,
         "soi_kind": { [SOCKINFO_IN: "internet socket", SOCKINFO_TCP: "TCP socket"][$0] },
         "soi_family": { [Int(AF_INET): "IPv4", Int(AF_INET6): "IPv6"][$0] },

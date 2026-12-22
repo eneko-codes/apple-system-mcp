@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 import Testing
 
 @testable import SystemMCPCore
@@ -190,6 +191,16 @@ struct DarwinSelfTests {
         #expect(information["flags"]?.intValue != nil)
         #expect(Set(information.keys).isSubset(of: ["identifier", "teamid", "flags"]))
         #expect(throws: SystemSourceError.self) { try source.signature(pid: 2_000_000_000) }
+    }
+
+    @Test("A team is only ever placed in a requirement macOS can read, and never as anything but a name")
+    func teamRequirement() throws {
+        let text = try #require(DarwinSystemSource.requirement(namingTeam: "INVENTED00"))
+        var requirement: SecRequirement?
+        #expect(SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess)
+        for team in ["", "A\" or anchor apple", "ÑANDU"] {
+            #expect(DarwinSystemSource.requirement(namingTeam: team) == nil)
+        }
     }
 
     @Test("The keys asked of the configuration store are the ones the tool reads")

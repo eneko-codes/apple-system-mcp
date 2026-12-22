@@ -64,7 +64,7 @@ public enum ToolError: Error, Equatable {
             let reason = SecCopyErrorMessageString(code, nil) as String? ?? "error code \(code)"
             return """
                 macOS did not give the signature of \(name) (pid \(pid)): \(function) answered "\(reason)". \
-                This does not say that the program is unsigned. Its file may have been moved or deleted since it \
+                This does not say that the program is unsigned. Its file may have been moved, replaced or deleted since it \
                 started, or macOS may be keeping this server out of the folder that holds it: the user can allow that \
                 folder in System Settings > Privacy & Security > Files & Folders. system_get_process shows the path.
                 """

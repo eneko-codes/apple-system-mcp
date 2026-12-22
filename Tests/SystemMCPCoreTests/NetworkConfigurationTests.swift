@@ -115,6 +115,34 @@ struct NetworkConfigurationTests {
             #expect(!result.text.contains("password"), "\(field)")
             #expect(result.text.hasPrefix("Not shown, because it can hold secrets: \(field)."))
         }
+        guard address.contains("@") else { return }
+        let listed = await read(
+            Self.connected,
+            proxies: ["__SUPPLEMENTAL__": [["ExceptionsList": [.string(address), "*.example.com"]]]])
+        #expect(!listed.text.contains("invented-user"))
+        #expect(listed.text.contains("*.example.com"))
+        #expect(listed.text.hasPrefix("Not shown, because it can hold secrets: ExceptionsList."))
+    }
+
+    @Test("A host field that carries a query or an escaped character is withheld; ordinary patterns are not")
+    func hostFields() async {
+        let result = await read(
+            Self.connected,
+            proxies: [
+                "HTTPProxy": "http://proxy.example.com/?key=invented-password", "SOCKSProxy": "invented-user%40example.com",
+                "ExceptionsList": ["*.local", "192.0.2/24", "[2001:db8::1]"],
+            ])
+        #expect(!result.text.contains("invented-"))
+        #expect(result.text.hasPrefix("Not shown, because it can hold secrets: HTTPProxy, SOCKSProxy."))
+        #expect(result.text.contains("192.0.2/24"))
+        #expect(result.text.contains("[2001:db8::1]"))
+    }
+
+    @Test("A list inside a list entry is paged too")
+    func nestedLists() async {
+        let hosts = (0..<5_000).map { Value.string("host-\($0).corp.example.com") }
+        let result = await read(Self.connected, proxies: ["__SUPPLEMENTAL__": [["ExceptionsList": .array(hosts)]]])
+        #expect(result.text.hasPrefix("Showing 1–100 of 5000 entries of __SUPPLEMENTAL__ > 0 > ExceptionsList. Pass offset=100"))
     }
 
     @Test("A long list comes in pages that join up, each notice naming the list and the next offset")

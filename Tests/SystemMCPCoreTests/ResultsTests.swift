@@ -276,7 +276,18 @@ struct ResultsTests {
         ])
         #expect(selfMade.text.hasPrefix("No certificate issued by Apple backs this signature"))
         let unsigned = await signatureResult(["SecCodeCheckValidity": -67062, "SecCodeCopySigningInformation": [:]])
-        #expect(unsigned.text.hasPrefix("The program is not signed."))
+        #expect(unsigned.text.hasPrefix("The program's file on disk is not signed. If it was replaced"))
+        let borrowedTeam = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple)": -67050,
+            "SecCodeCheckValidity(anchor apple generic)": 0,
+            "SecCodeCheckValidity(certificate names the team)": -67050, "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(borrowedTeam.text.hasPrefix("The certificate does not confirm the team"))
+        let undecided = await signatureResult([
+            "SecCodeCheckValidity": 0, "SecCodeCheckValidity(anchor apple generic)": -67034,
+            "SecCodeCopySigningInformation": Self.identity,
+        ])
+        #expect(undecided.text.hasPrefix("Whether Apple issued the certificate could not be checked"))
         #expect(!unsigned.isError)
     }
 

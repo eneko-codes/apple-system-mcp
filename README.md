@@ -41,11 +41,11 @@ Every result holds `timestamp`, `mach_continuous_time` and `mach_timebase_info`.
 
 Every tool only reads, and each is its own permission switch in Claude. Listings come in pages (`limit`, `offset`) and say before the data how much they left out. Serial numbers of batteries and of the power adapter are withheld: any key whose name contains "serial" is left out of those readings.
 
-`system_get_network_configuration` withholds proxy user names, proxy auto-configuration scripts, everything after the host in a proxy configuration address, and any proxy field that holds an `@`, and says when it did.
+`system_get_network_configuration` withholds proxy user names, proxy auto-configuration scripts, all but the scheme, host and port of a proxy configuration address, and any other proxy text with a character that a host pattern does not have, such as `@` or `?`, and says when it did.
 
 ## Code signatures
 
-`system_get_process_signature` checks that the running program matches a valid signature, and whether Apple signed it (`anchor apple`) or a certificate that Apple issued did (`anchor apple generic`). A signer can write any identifier and team, so the result says when no Apple-issued certificate backs them, and when the file on disk is no longer the program that is running. Whether the certificate was revoked is not checked, because that needs the network. The certificates, which carry legal names, are not returned.
+`system_get_process_signature` checks that the running program matches a valid signature, and whether Apple signed it (`anchor apple`) or a certificate that Apple issued did (`anchor apple generic`). A signer can write any identifier and team. The team is confirmed when the certificate names it or the App Store signed the program; the identifier stays the signer's choice. The result says when no Apple-issued certificate backs the signature, when the certificate does not confirm the team, and when the file on disk is no longer the program that is running. Whether the certificate was revoked is not checked, because that needs the network. The certificates, which carry legal names, are not returned.
 
 It is a tool of its own because it is the only one that opens a file. It checks the signature with `kSecCSNoNetworkAccess` first, since `SecCodeCopySigningInformation` alone validates the certificate chain and may let macOS go online.
 
