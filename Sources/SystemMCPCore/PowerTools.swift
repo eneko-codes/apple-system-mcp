@@ -118,11 +118,22 @@ extension SystemTools {
     func events(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
         let page = try arguments.page(
             defaultLimit: ToolCatalog.defaultEventLimit, limits: ToolCatalog.eventLimitRange)
-        let all = try source.scheduledPowerEvents()
+        let all = try source.scheduledPowerEvents().map { event -> Value in
+            guard var fields = event.objectValue, let pid = fields[Field.schedulingProcess]?.intValue,
+                let name = Int32(exactly: pid).flatMap(source.processName(pid:))
+            else { return event }
+            fields[Field.processName] = .string(name)
+            return .object(fields)
+        }
         return paged(
             all, page: page, things: "events", notices: arguments.notices,
             empty: "No power event is scheduled. Sleep from inactivity is not a scheduled event.",
-            object: { _ in nil }
+            object: { event in
+                guard let fields = event.objectValue, let name = fields[Field.processName]?.stringValue else {
+                    return nil
+                }
+                return TouchedObject(name: name, identifier: fields[Field.schedulingProcess]?.intValue.map(String.init))
+            }
         ) {
             render(reading, ["IOPMCopyScheduledPowerEvents": .array($0)])
         }

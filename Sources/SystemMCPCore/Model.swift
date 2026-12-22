@@ -24,9 +24,10 @@ public enum Field {
     public static let inputBytes = "ifi_ibytes"
     public static let outputBytes = "ifi_obytes"
     public static let mountPoint = "f_mntonname"
-    public static let fileSystemType = "f_fstypename"
+    public static let mountFlags = "f_flags"
     public static let busName = "BSD Name"
     public static let processName = "process_name"
+    public static let schedulingProcess = "appPID"
     public static let parentProcessName = "parent_process_name"
 }
 

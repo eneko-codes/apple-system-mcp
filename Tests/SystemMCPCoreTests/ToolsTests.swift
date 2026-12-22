@@ -258,12 +258,13 @@ struct ToolsTests {
         #expect(!all.text.contains("are not shown"))
     }
 
-    @Test("Volumes hide system mounts unless asked, in mount point order")
+    @Test("Volumes leave out the ones macOS hides from browsing, except the data volume, unless asked, in mount point order")
     func volumes() async {
         let source = FakeSystemSource {
             $0.volumes = [
-                Sample.volume("/System/Volumes/Data"), Sample.volume("/dev", fileSystem: "devfs"),
-                Sample.volume("/"), Sample.volume("/System/Volumes/VM"), Sample.volume("/Volumes/Backup"),
+                Sample.volume("/System/Volumes/Data", flags: MNT_LOCAL | MNT_DONTBROWSE),
+                Sample.volume("/Volumes/Invented Recovery", flags: MNT_LOCAL | MNT_DONTBROWSE),
+                Sample.volume("/"), Sample.volume("/dev", flags: MNT_DONTBROWSE), Sample.volume("/Volumes/Backup"),
             ]
         }
         func mounts(_ result: ToolResult) -> [String] {

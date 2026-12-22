@@ -43,13 +43,20 @@ extension DarwinSystemSource {
         ]
     }
 
+    static func requirePublished(_ status: IOReturn, by function: String) throws {
+        if status == kIOReturnNotFound || status == kIOReturnUnsupported {
+            throw SystemSourceError.notPublished(function: function)
+        }
+        guard status == kIOReturnSuccess else {
+            throw SystemSourceError.callFailed(function: function, code: status)
+        }
+    }
+
     private static func published<Reading>(
         _ reading: Unmanaged<Reading>?, _ status: IOReturn, by function: String
     ) throws -> Reading {
-        if status == kIOReturnNotFound { throw SystemSourceError.notPublished(function: function) }
-        guard status == kIOReturnSuccess, let reading else {
-            throw SystemSourceError.callFailed(function: function, code: status)
-        }
+        try requirePublished(status, by: function)
+        guard let reading else { throw SystemSourceError.unexpectedShape(function: function) }
         return reading.takeRetainedValue()
     }
 
@@ -88,12 +95,7 @@ extension DarwinSystemSource {
             "IOPMGetThermalWarningLevel": .orFailure {
                 var level: UInt32 = 0
                 let status = IOPMGetThermalWarningLevel(&level)
-                if status == kIOReturnNotFound {
-                    throw SystemSourceError.notPublished(function: "IOPMGetThermalWarningLevel")
-                }
-                guard status == kIOReturnSuccess else {
-                    throw SystemSourceError.callFailed(function: "IOPMGetThermalWarningLevel", code: status)
-                }
+                try Self.requirePublished(status, by: "IOPMGetThermalWarningLevel")
                 return .int(Int(level))
             },
             "IOPMCopyCPUPowerStatus": .orFailure {

@@ -15,7 +15,7 @@ extension ToolCatalog {
             title: "Mounted volumes and free space",
             description: "Lists mounted volumes with their sizes and free space.",
             inputSchema: Schema.object(properties: [
-                "include_hidden": Schema.boolean("Also list system-internal volumes.", default: false),
+                "include_hidden": Schema.boolean("Also list the volumes macOS hides from browsing.", default: false),
                 "limit": Schema.limit("volumes", range: volumeLimitRange, default: defaultVolumeLimit),
                 "offset": Schema.offset,
             ]),
@@ -37,12 +37,9 @@ extension ToolCatalog {
 
 extension SystemTools {
 
-    private static let virtualFileSystems: Set<String> = ["devfs", "autofs", "nullfs", "devicefs"]
-
-    static func isSystemVolume(_ volume: Record) -> Bool {
-        if virtualFileSystems.contains(volume[Field.fileSystemType]?.stringValue ?? "") { return true }
-        let mount = volume[Field.mountPoint]?.stringValue ?? ""
-        return mount.hasPrefix("/System/Volumes/") && mount != "/System/Volumes/Data"
+    static func isHiddenFromBrowsing(_ volume: Record) -> Bool {
+        let holdsUserData = volume[Field.mountPoint]?.stringValue == "/System/Volumes/Data"
+        return (volume[Field.mountFlags]?.intValue ?? 0) & Int(MNT_DONTBROWSE) != 0 && !holdsUserData
     }
 
     func volumes(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
@@ -50,7 +47,7 @@ extension SystemTools {
         let page = try arguments.page(
             defaultLimit: ToolCatalog.defaultVolumeLimit, limits: ToolCatalog.volumeLimitRange)
         let all = try source.volumes()
-        let shown = (includeHidden ? all : all.filter { !Self.isSystemVolume($0) })
+        let shown = (includeHidden ? all : all.filter { !Self.isHiddenFromBrowsing($0) })
             .sorted {
                 Self.namePrecedes(
                     $0[Field.mountPoint]?.stringValue ?? "", $1[Field.mountPoint]?.stringValue ?? "")
@@ -64,7 +61,7 @@ extension SystemTools {
         return paged(
             shown, page: page, things: "volumes", notices: notices,
             empty: includeHidden
-                ? "macOS reported no mounted volume." : "No volume is mounted besides the system-internal ones.",
+                ? "macOS reported no mounted volume." : "No volume is mounted besides the ones macOS hides from browsing.",
             object: { $0[Field.mountPoint]?.stringValue.map { TouchedObject(name: $0) } }
         ) {
             render(reading, ["volumes": .array($0.map(Value.object))])

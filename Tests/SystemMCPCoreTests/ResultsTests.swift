@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 import Testing
 
 @testable import SystemMCPCore
@@ -126,7 +127,7 @@ struct ResultsTests {
             (ToolCatalog.assertionsName, [:], bare, "No process holds a power assertion."),
             (ToolCatalog.eventsName, [:], bare, "No power event is scheduled."),
             (ToolCatalog.disksName, [:], bare, "macOS published no storage driver with I/O counters."),
-            (ToolCatalog.volumesName, [:], bare, "No volume is mounted besides the system-internal ones."),
+            (ToolCatalog.volumesName, [:], bare, "No volume is mounted besides the ones macOS hides from browsing."),
             (ToolCatalog.networkName, [:], bare, "No interface is up with an address or traffic."),
             (ToolCatalog.batteryName, [:], bare, "macOS published no battery or UPS."),
             (ToolCatalog.adapterName, [:], bare, "macOS reported no external power adapter"),
@@ -196,5 +197,46 @@ struct ResultsTests {
     @Test("The time-out error advises a filter without assuming the tool has one")
     func timeoutAdvice() {
         #expect(ToolError.timedOut(seconds: 30).message.contains("if the tool takes one"))
+    }
+
+    @Test("A scheduled event names the process beside its pid, and keeps the pid of one that is gone")
+    func eventProcessNames() async {
+        let source = FakeSystemSource {
+            $0.processes = [Sample.process(pid: 10, name: "alpha")]
+            $0.events = [["appPID": 10, "eventtype": "wake"], ["appPID": 11, "eventtype": "wake"]]
+        }
+        let result = await call(ToolCatalog.eventsName, source: source)
+        let events = (result.json["IOPMCopyScheduledPowerEvents"]?.arrayValue ?? []).compactMap(\.objectValue)
+        #expect(events.map { $0["process_name"]?.stringValue } == ["alpha", nil])
+        #expect(events.map { $0["appPID"]?.intValue } == [10, 11])
+        #expect(result.objects == [TouchedObject(name: "alpha", identifier: "10")])
+    }
+
+    @Test("A reading this Mac does not support is not published, and any other refusal is a failure")
+    func unsupportedReading() {
+        for status in [kIOReturnUnsupported, kIOReturnNotFound] {
+            #expect(throws: SystemSourceError.notPublished(function: "invented")) {
+                try DarwinSystemSource.requirePublished(status, by: "invented")
+            }
+        }
+        #expect(throws: SystemSourceError.callFailed(function: "invented", code: kIOReturnNotPermitted)) {
+            try DarwinSystemSource.requirePublished(kIOReturnNotPermitted, by: "invented")
+        }
+        #expect(throws: Never.self) { try DarwinSystemSource.requirePublished(kIOReturnSuccess, by: "invented") }
+    }
+
+    @Test("An interface's change time has its unit, and a process without a terminal says so")
+    func timesAndTerminals() async {
+        let network = await call(
+            ToolCatalog.networkName,
+            source: FakeSystemSource {
+                var interface = Sample.interface("en0")
+                interface["ifi_lastchange"] = ["tv_sec": 1_767_323_045, "tv_usec": 0]
+                $0.interfaces = [interface]
+            })
+        #expect(fields(network, inUnit: "seconds since 1970 UTC") == ["tv_sec"])
+        #expect(fields(network, inUnit: "microseconds after tv_sec") == ["tv_usec"])
+        #expect(FieldGuide.meaningsByField["e_tdev"]?(4_294_967_295) == "no controlling terminal")
+        #expect(FieldGuide.meaningsByField["e_tdev"]?(268_435_456) == nil)
     }
 }

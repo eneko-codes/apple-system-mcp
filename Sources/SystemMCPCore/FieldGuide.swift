@@ -72,7 +72,8 @@ enum FieldGuide {
                 "f_iosize", "Bytes (Read)", "Bytes (Write)",
             ],
             "nanojoules": ["ri_energy_nj", "ri_penergy_nj", "ri_billed_energy", "ri_serviced_energy"],
-            "seconds since 1970 UTC": ["pbi_start_tvsec"],
+            "seconds since 1970 UTC": ["pbi_start_tvsec", "tv_sec"],
+            "microseconds after tv_sec": ["tv_usec"],
             "microseconds after pbi_start_tvsec": ["pbi_start_tvusec"],
             "pages of host_page_size bytes": [
                 "free_count", "active_count", "inactive_count", "wire_count", "purgeable_count",
@@ -123,6 +124,7 @@ enum FieldGuide {
     static let meaningsByField: [String: @Sendable (Int) -> String?] = [
         "pbi_status": processStatus, "pbsi_status": processStatus,
         "pbi_flags": processFlags, "pbsi_flags": processFlags,
+        "e_tdev": { UInt32(exactly: $0) == .max ? "no controlling terminal" : nil },
         "soi_kind": { [SOCKINFO_IN: "internet socket", SOCKINFO_TCP: "TCP socket"][$0] },
         "soi_family": { [Int(AF_INET): "IPv4", Int(AF_INET6): "IPv6"][$0] },
         "soi_type": { [Int(SOCK_STREAM): "stream", Int(SOCK_DGRAM): "datagram"][$0] },

@@ -28,12 +28,12 @@ Every result holds `timestamp`, `mach_continuous_time` and `mach_timebase_info`.
 | `system_get_process` | One pid: every `pbi_*`, `pti_*` and `ri_*` field, working directory, descriptor count and named child pids. |
 | `system_get_process_arguments` | One pid: the command line (`KERN_PROCARGS2`) with likely secrets masked. |
 | `system_list_network` | `NET_RT_IFLIST2` (`if_msghdr2`), `IFMIB_IFDATA` (the 64-bit `if_data64`) and `getifaddrs`. Down or idle interfaces only with `include_inactive`. |
-| `system_list_volumes` | `getfsstat` with `MNT_NOWAIT`: every `statfs` field. System mounts only with `include_hidden`. |
+| `system_list_volumes` | `getfsstat` with `MNT_NOWAIT`: every `statfs` field. Volumes that macOS hides from browsing (`MNT_DONTBROWSE`), other than the data volume, only with `include_hidden`. |
 | `system_list_connections` | `PROC_PIDLISTFDS` and `PROC_PIDFDSOCKETINFO`: sockets with the owning pid and its name. Filters `state`, `protocol`, `pid`, `port`. |
 | `system_get_battery` | `IOPSGetPowerSourceDescription` (every key), `IOPSGetProvidingPowerSourceType`, `IOPSGetTimeRemainingEstimate` and `IOPMCopyBatteryInfo` (which carries the cycle count where the Mac publishes it). |
 | `system_get_power_adapter` | `IOPSCopyExternalPowerAdapterDetails`: watts, current, source. |
 | `system_list_power_assertions` | `IOPMCopyAssertionsByProcess` and `IOPMCopyAssertionsStatus`, each process with its name; filter `pid`. |
-| `system_list_scheduled_power_events` | `IOPMCopyScheduledPowerEvents`: time, app and type of each event. |
+| `system_list_scheduled_power_events` | `IOPMCopyScheduledPowerEvents`: time, app and type of each event, with the name of the process that scheduled it. |
 | `system_get_thermal_state` | `ProcessInfo.thermalState`, `IOPMGetThermalWarningLevel` and `IOPMCopyCPUPowerStatus`. |
 | `system_list_disk_io_statistics` | The `Statistics` dictionary of each `IOBlockStorageDriver`, named by its BSD Name. |
 
@@ -79,7 +79,7 @@ The tests run against an in-memory double of the machine. A small suite reads on
 
 ## Known limits
 
-- **What was run.** The tests, which use invented processes, paths and addresses, and the packed binary over standard input: `initialize`, `tools/list` and a call with a wrong argument. No tool was called against the real process table, battery, adapter, power assertions, scheduled events or storage drivers; the cycle count in `IOPMCopyBatteryInfo`, the thermal warning level and CPU power limits, and the adapter are decoded from the documented interfaces only.
+- **What was run.** The tests, which use invented processes, paths and addresses, and the packed binary over standard input: `initialize`, `tools/list` and a call with a wrong argument. Every tool was also called once on a real Apple silicon Mac, on macOS 27.3. That Mac publishes no `IOPMCopyBatteryInfo` (and so no cycle count), thermal warning level or CPU power limits, so those are decoded from the documented interfaces only.
 - **Other users' and the system's processes are visible but not readable.** Their `pti_*` and `ri_*` fields are absent, and their sockets do not appear in `system_list_connections`.
 - **The masking of arguments is best effort**, as described above.
 - **No CPU frequency.** `hw.cpufrequency` is empty on Apple silicon.

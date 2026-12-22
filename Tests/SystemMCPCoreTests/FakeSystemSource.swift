@@ -100,9 +100,10 @@ enum Sample {
         return record
     }
 
-    static func volume(_ mountPoint: String, fileSystem: String = "apfs") -> Record {
+    static func volume(_ mountPoint: String, flags: Int32 = MNT_LOCAL) -> Record {
         [
-            Field.mountPoint: .string(mountPoint), Field.fileSystemType: .string(fileSystem),
+            Field.mountPoint: .string(mountPoint), Field.mountFlags: .int(Int(flags)),
+            "f_fstypename": "apfs",
             "f_mntfromname": .string("/dev/disk-test"), "f_bsize": .int(4096),
             "f_blocks": .int(1_000_000), "f_bavail": .int(250_000),
         ]
