@@ -8,7 +8,7 @@ Tests run against fakes: `FakeSystemSource`, an in-memory machine with invented 
 
 `DarwinSelfTests` is the one narrow exception, because a fake cannot catch a wrong name, a mis-decoded structure or a miscounted buffer. It reads only the test process itself (its own counters, identity, arguments, name and the sockets it opens) and machine-wide totals that carry no names, paths or contents. It must never list another process, read another process's sockets or arguments, or read a volume's name.
 
-Debugging against live data is the owner's call, never yours: ask once, as an explicit choice, saying exactly what you will run, which live data it touches and what it creates. `system_list_processes` names and shows the owner of every running program, `system_list_connections` names the programs listening on ports, `system_get_process` with `include_arguments` returns command lines. The battery, the power adapter, the assertions, the scheduled events and the storage drivers are not read by any test either.
+Debugging against live data is the owner's call, never yours: ask once, as an explicit choice, saying exactly what you will run, which live data it touches and what it creates. `system_list_processes` names and shows the owner of every running program, `system_list_connections` names the programs listening on ports, `system_get_process_arguments` returns command lines. The battery, the power adapter, the assertions, the scheduled events and the storage drivers are not read by any test either.
 
 The data lives in the kernel, not in files, so `$TMPDIR` is no fixture: a double is the only one.
 
@@ -39,7 +39,7 @@ Grounded in the SDK headers and in `sysctl` run on this machine, not in recollec
 - **Per-process network traffic.** No public function offers it; the only source found is a command-line tool, not a C interface.
 - **CPU frequency.** `hw.cpufrequency` is empty on Apple silicon.
 - **The battery's registry entry** (`AppleSmartBattery`). The cycle count comes from `IOPMCopyBatteryInfo` (`kIOBatteryCycleCountKey`), which `IOPMLib.h` documents as supported but not recommended; it is passed through raw when the Mac publishes it.
-- **Sensors, GPU and energy figures.**
+- **Sensors, GPU figures and machine-wide energy.** The per-process energy counters of `rusage_info_v6` are passed through.
 - **Serial numbers.** `kIOPSHardwareSerialNumberKey`, `kIOPSPowerAdapterSerialNumberKey`, `kIOPSVendorDataKey` and `kIOPMPSSerialKey`, and any other key whose name contains "serial", are withheld from every pass-through (`DarwinSystemSource.isWithheld`). The word rule exists because the adapter on a real Mac published its serial number as `SerialString`, a name no header gives. A drive's model, serial number and SMART data are not read; a drive is named by the BSD name of its whole-disk `IOMedia`.
 - **Interface counters from `getifaddrs` or `NET_RT_IFLIST2`.** macOS gives a process without its private statistics entitlement byte counts cut to 32 bits and rounded to 1,024 there. They come from `IFMIB_IFDATA`, which gives them whole; `DarwinSelfTests` holds that.
 - **`host_statistics` with `HOST_VM_INFO`** (32-bit counters); `host_statistics64` is used.
@@ -54,12 +54,18 @@ Grounded in the SDK headers and in `sysctl` run on this machine, not in recollec
 - **A socket port is stored in network byte order in the low 16 bits of an `int`.**
 - **Battery capacity is percent for Apple's own power sources**, per `IOPSKeys.h`; another source may use mAh. A time of -1 means the system is still working it out.
 - **Disk counters are per driver and since it was created.** `Total Time` is nanoseconds. The `Statistics` dictionary is passed through with the driver's own keys.
-- **Without root, only same-user processes answer** `PROC_PIDTBSDINFO`, `PROC_PIDTASKINFO`, `proc_pid_rusage`, `PROC_PIDLISTFDS` and `KERN_PROCARGS2`. `PROC_PIDT_SHORTBSDINFO` and `proc_pidpath` answer for every process. For the rest the `pti_*` and `ri_*` fields are absent, and a notice says how many rows are affected.
+- **Without root, only same-user processes answer** `PROC_PIDTBSDINFO`, `PROC_PIDTASKINFO`, `proc_pid_rusage`, `PROC_PIDLISTFDS` and `KERN_PROCARGS2`. `PROC_PIDT_SHORTBSDINFO` and `proc_pidpath` answer for every process. For the rest the `pti_*` and `ri_*` fields are absent, and a notice names the process and its owner, or says how many rows are affected.
+- **`proc_listchildpids` returns 0 on failure as well as for no children**; `errno`, cleared first, tells them apart.
+- **A key can mean two things.** `Current` is milliamps in `IOPSGetPowerSourceDescription` and the charge in `IOPMCopyBatteryInfo`; `FieldGuide` qualifies such a key with the top-level field that holds it.
 - **A 64-bit value that does not fit `Int`** becomes decimal text in the result, never a wrapped number.
 
 ## Architecture
 
 `SystemSource` is the only door to the machine. `DarwinSystemSource` implements it over the C interfaces and returns `Record`s (`[String: Value]`) whose keys are the system's own names. C structures are converted by `NativeFields.record(of:)`, which reflects over the imported structure, so a member is named exactly as the header names it and nothing is listed by hand; a member whose name contains `reserved` or `rfu` is skipped. Property-list values are converted by `NativeFields.value(coreFoundation:)`. `Field` holds the few keys the tools filter and sort on.
+
+A tool is one `SystemTool`: its definition and its function, declared together in the file of its area (`ProcessTools`, `NetworkTools`, `StorageTools`, `PowerTools`, `MachineTools`, `ServerTools`) and listed once in `ToolCatalog.tools`.
+
+`SystemTools.render` adds `units` and `meanings` to every result from `FieldGuide`. A unit or a code goes there only from an SDK header or Apple's published kernel source; a field without one is left out. A reading that may fail inside a larger result goes through `Value.orFailure`, never `try?`. `SystemTools.paged` requires the sentence that explains an empty listing.
 
 No rate, percentage or sum is computed: `DarwinSystemSource.reading()` stamps each result with `timestamp`, `mach_continuous_time` and `mach_timebase_info`, and the caller compares two readings. Own logic is limited to validating arguments, paging, the filters, the names beside pids and masking secrets in command-line arguments.
 

@@ -43,6 +43,33 @@ struct DarwinSelfTests {
         #expect(reading["timestamp"]?.stringValue?.hasPrefix("20") == true)
     }
 
+    @Test("The test process has no children, and that is not an error")
+    func ownChildren() throws {
+        #expect(try source.childProcessIdentifiers(of: getpid()).isEmpty)
+    }
+
+    @Test("Every unit and meaning is given for a member the system structures really have")
+    func guideNamesRealMembers() {
+        let structures: [Record] = [
+            NativeFields.record(of: proc_bsdinfo()), NativeFields.record(of: proc_bsdshortinfo()),
+            NativeFields.record(of: proc_taskinfo()), NativeFields.record(of: rusage_info_v6()),
+            NativeFields.record(of: vm_statistics64()), NativeFields.record(of: xsw_usage()),
+            NativeFields.record(of: if_msghdr2()), NativeFields.record(of: if_data64()),
+            NativeFields.record(of: statfs()),
+        ]
+        let members = Set(structures.flatMap(\.keys))
+        let prefixes = ["pbi_", "pbsi_", "pti_", "ri_", "xsu_", "ifi_", "ifm_", "f_"]
+        let named = Set(FieldGuide.unitsByField.keys).union(FieldGuide.meaningsByField.keys)
+        let structured = named.filter { name in
+            prefixes.contains(where: name.hasPrefix)
+                || (name.hasSuffix("_count") && name != "PROC_PIDLISTFDS_count")
+        }
+        #expect(structured.count > 40)
+        #expect(structured.subtracting(members).isEmpty, "\(structured.subtracting(members))")
+        let measured = members.filter { ($0.hasPrefix("ri_") || $0.hasPrefix("pti_")) && $0.contains("time") }
+        #expect(measured.subtracting(FieldGuide.unitsByField.keys).isEmpty, "\(measured)")
+    }
+
     @Test("A pid that cannot exist is reported as gone, not as an error")
     func absentProcess() throws {
         #expect(try source.processDetail(pid: 2_000_000_000) == nil)

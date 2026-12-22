@@ -73,6 +73,8 @@ extension SystemTools {
         }
         return paged(
             shown, page: page, things: "interfaces", notices: notices,
+            empty: includeInactive
+                ? "macOS reported no network interface." : "No interface is up with an address or traffic.",
             object: { $0[Field.interfaceName]?.stringValue.map { TouchedObject(name: $0) } }
         ) {
             render(reading, ["interfaces": .array($0.map(Value.object))])
@@ -91,6 +93,8 @@ extension SystemTools {
 
         let processes = try source.processTable()
         let readable = processes.filter { $0[Field.footprint] != nil }.count
+        let asked = pidFilter.flatMap { pid in processes.first { $0[Field.pid]?.intValue == pid } }
+        if let pidFilter, asked == nil { throw ToolError.processNotFound(pid: Int32(pidFilter)) }
         let header: Record = [
             "visible_processes": .int(processes.count), "processes_with_counters": .int(readable),
         ]
@@ -134,7 +138,14 @@ extension SystemTools {
             return row
         }
         var notices = arguments.notices
-        if readable < processes.count {
+        if let asked, let pidFilter {
+            if asked[Field.footprint] == nil {
+                notices.append(
+                    Self.unreadable(
+                        "the sockets", of: "\(Self.name(of: asked)) (pid \(pidFilter))",
+                        ownedBy: ownerName(of: asked)))
+            }
+        } else if readable < processes.count {
             notices.append(Self.withoutCounters(processes.count - readable, of: processes.count))
         }
         if every.count > matching.count {
@@ -143,6 +154,11 @@ extension SystemTools {
         }
         var reply = paged(
             matching, page: page, things: "sockets", notices: notices,
+            empty: "No socket matches "
+                + Self.criteria([
+                    "state": state, "protocol": transport, "pid": pidFilter.map(String.init),
+                    "port": portFilter.map(String.init),
+                ]) + ".",
             object: { socket in
                 socket[Field.socketOwner]?.intValue.map {
                     TouchedObject(name: names[$0] ?? "pid \($0)", identifier: String($0))

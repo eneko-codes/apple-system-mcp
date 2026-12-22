@@ -62,12 +62,20 @@ extension SystemTools {
         let names = (record["IOPSGetPowerSourceDescription"]?.arrayValue ?? []).compactMap {
             $0.objectValue?["Name"]?.stringValue
         }
-        return SystemReply(render(reading, record), objects: names.map { TouchedObject(name: $0) })
+        let sources = record["IOPSGetPowerSourceDescription"]?.arrayValue ?? []
+        return SystemReply(
+            ToolStandard.withNotices(
+                sources.isEmpty ? ["macOS published no battery or UPS."] : [], render(reading, record)),
+            objects: names.map { TouchedObject(name: $0) })
     }
 
     func adapter(_ reading: Record) throws -> SystemReply {
-        SystemReply(
-            render(reading, ["IOPSCopyExternalPowerAdapterDetails": try source.powerAdapter().map(Value.object) ?? .null]),
+        let adapter = try source.powerAdapter()
+        return SystemReply(
+            ToolStandard.withNotices(
+                adapter == nil
+                    ? ["macOS reported no external power adapter: none is attached, or its details could not be read."] : [],
+                render(reading, ["IOPSCopyExternalPowerAdapterDetails": adapter.map(Value.object) ?? .null])),
             objects: [])
     }
 
@@ -85,8 +93,15 @@ extension SystemTools {
                     "assertions": .array(entry.value),
                 ]
             }
+        var empty = "No process holds a power assertion."
+        if let pidFilter, rows.isEmpty {
+            guard let name = source.processName(pid: Int32(pidFilter)) else {
+                throw ToolError.processNotFound(pid: Int32(pidFilter))
+            }
+            empty = "\(name) (pid \(pidFilter)) holds no power assertion."
+        }
         return paged(
-            rows, page: page, things: "processes", notices: arguments.notices,
+            rows, page: page, things: "processes", notices: arguments.notices, empty: empty,
             object: { row in
                 row["pid"]?.intValue.map {
                     TouchedObject(name: row[Field.processName]?.stringValue ?? "pid \($0)", identifier: String($0))
@@ -105,7 +120,9 @@ extension SystemTools {
             defaultLimit: ToolCatalog.defaultEventLimit, limits: ToolCatalog.eventLimitRange)
         let all = try source.scheduledPowerEvents()
         return paged(
-            all, page: page, things: "events", notices: arguments.notices, object: { _ in nil }
+            all, page: page, things: "events", notices: arguments.notices,
+            empty: "No power event is scheduled. Sleep from inactivity is not a scheduled event.",
+            object: { _ in nil }
         ) {
             render(reading, ["IOPMCopyScheduledPowerEvents": .array($0)])
         }

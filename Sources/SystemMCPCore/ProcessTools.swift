@@ -4,6 +4,7 @@ extension ToolCatalog {
 
     public static let processesName = "system_list_processes"
     public static let processName = "system_get_process"
+    public static let processArgumentsName = "system_get_process_arguments"
     public static let processLimitRange = 1...60
     public static let defaultProcessLimit = 25
     public static let childLimitRange = 1...400
@@ -34,26 +35,35 @@ extension ToolCatalog {
         Tool(
             name: processName,
             title: "Inspect one process",
-            description: "Reads one process by pid: its fields, path, working directory, open descriptors, child processes and, on request, its command-line arguments.",
+            description: "Reads one process: its owner, path, working directory, resource counters, number of open descriptors and child processes.",
             inputSchema: Schema.object(
                 properties: [
                     "pid": Schema.integer("Process id.", range: pidRange),
-                    "include_arguments": Schema.boolean(
-                        "Also return the command-line arguments.",
-                        default: false),
                     "limit": Schema.limit("child pids", range: childLimitRange, default: defaultChildLimit),
                     "offset": Schema.integer(
                         "Number of child pids to skip.",
                         range: offsetRange, default: 0),
+                ], required: ["pid"]),
+            annotations: .readOnly, effect: .read, on: "process")
+    ) { try $0.process($1, $2) }
+
+    static let processArguments = SystemTool(
+        Tool(
+            name: processArgumentsName,
+            title: "Command-line arguments of one process",
+            description: "Reads the command-line arguments of one process, with likely secrets masked.",
+            inputSchema: Schema.object(
+                properties: [
+                    "pid": Schema.integer("Process id.", range: pidRange),
                     "character_offset": Schema.integer(
                         "Characters of the argument listing to skip.",
                         range: offsetRange, default: 0),
                     "max_characters": Schema.integer(
-                        "Characters of the argument listing to return.",
+                        "Characters of the argument listing to read.",
                         range: maxCharactersRange, default: defaultMaxCharacters),
                 ], required: ["pid"]),
             annotations: .readOnly, effect: .read, on: "process")
-    ) { try $0.process($1, $2) }
+    ) { try $0.processArguments($1, $2) }
 }
 
 extension SystemTools {
@@ -101,6 +111,9 @@ extension SystemTools {
             if let parentFilter, row[Field.parentPID]?.intValue != parentFilter { return false }
             return true
         }
+        if let parentFilter, rows.isEmpty, processNames[parentFilter] == nil {
+            throw ToolError.processNotFound(pid: Int32(parentFilter))
+        }
         let matching = rows.count
         rows.sort { precedes($0, $1, by: sortKey) }
         let header: Record = [
@@ -112,7 +125,12 @@ extension SystemTools {
             notices.append(Self.withoutCounters(visible - readable, of: visible))
         }
         return paged(
-            rows, page: page, things: "processes", notices: notices, object: Self.object(of:)
+            rows, page: page, things: "processes", notices: notices,
+            empty: "None of the \(visible) processes matches "
+                + Self.criteria([
+                    "name_contains": nameFilter, "user": userFilter, "parent_pid": parentFilter.map(String.init),
+                ]) + ".",
+            object: Self.object(of:)
         ) {
             render(reading, header.merging(["processes": .array($0.map(Value.object))]) { current, _ in current })
         }
@@ -144,28 +162,28 @@ extension SystemTools {
 
     func process(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
         let pid = Int32(try arguments.requiredIdentifier("pid", in: ToolCatalog.pidRange))
-        let includeArguments = try arguments.bool("include_arguments", default: false)
         let children = try arguments.page(
             defaultLimit: ToolCatalog.defaultChildLimit, limits: ToolCatalog.childLimitRange)
-        let characterOffset = try arguments.int(
-            "character_offset", default: 0, in: ToolCatalog.offsetRange)
-        let maxCharacters = try arguments.int(
-            "max_characters", default: ToolCatalog.defaultMaxCharacters,
-            in: ToolCatalog.maxCharactersRange)
 
         guard var detail = try source.processDetail(pid: pid) else {
             throw ToolError.processNotFound(pid: pid)
         }
-        let userID = UInt32(truncatingIfNeeded: detail[Field.userID]?.intValue ?? detail["pbi_uid"]?.intValue ?? -1)
-        detail[Field.userName] = .string(source.userName(userID: userID) ?? "uid \(userID)")
+        let owner = ownerName(of: detail)
+        detail[Field.userName] = .string(owner)
         let name = Self.name(of: detail)
         detail[Field.processName] = .string(name)
         let parentPID = detail[Field.parentPID]?.intValue ?? detail["pbi_ppid"]?.intValue
         detail[Field.parentProcessName] =
             parentPID.flatMap { source.processName(pid: Int32($0)) }.map(Value.string) ?? .null
 
-        let allChildren = source.childProcessIdentifiers(of: pid).sorted()
+        let allChildren = try source.childProcessIdentifiers(of: pid).sorted()
         var notices = arguments.notices
+        if detail[Field.footprint] == nil {
+            notices.append(
+                Self.unreadable(
+                    "the working directory, open descriptors and pbi_*, pti_* and ri_* fields",
+                    of: "\(name) (pid \(pid))", ownedBy: owner))
+        }
         if let position = Notice.page(
             offset: children.offset, count: min(children.limit, max(allChildren.count - children.offset, 0)),
             total: allChildren.count, things: "child pids")
@@ -180,26 +198,40 @@ extension SystemTools {
                 ])
             })
 
-        var listing: String?
-        if includeArguments {
-            listing = try source.arguments(pid: pid).map { Self.argumentListing(ProcessArguments.redact($0)) }
+        return SystemReply(
+            ToolStandard.withNotices(notices, render(reading, detail)),
+            objects: [TouchedObject(name: name, identifier: String(pid))])
+    }
+
+    func processArguments(_ reading: Record, _ arguments: Arguments) throws -> SystemReply {
+        let pid = Int32(try arguments.requiredIdentifier("pid", in: ToolCatalog.pidRange))
+        let characterOffset = try arguments.int(
+            "character_offset", default: 0, in: ToolCatalog.offsetRange)
+        let maxCharacters = try arguments.int(
+            "max_characters", default: ToolCatalog.defaultMaxCharacters,
+            in: ToolCatalog.maxCharactersRange)
+
+        guard let detail = try source.processDetail(pid: pid) else {
+            throw ToolError.processNotFound(pid: pid)
         }
+        let name = Self.name(of: detail)
+        let owner = ownerName(of: detail)
+        guard let list = try source.arguments(pid: pid) else {
+            throw ToolError.argumentsWithheld(pid: pid, name: name, owner: owner)
+        }
+        let header = render(reading, [
+            "pid": .int(Int(pid)), Field.processName: .string(name), Field.userName: .string(owner),
+            "argument_count": .int(list.count),
+        ])
+        let listing = Self.argumentListing(ProcessArguments.redact(list))
         let text = ToolStandard.fitting(maxCharacters) { size in
-            var text = render(reading, detail)
-            var shown = notices
-            if includeArguments {
-                if let listing {
-                    let window = ToolStandard.window(
-                        of: listing, characterOffset: characterOffset, maxCharacters: size,
-                        label: "Arguments")
-                    if let position = window.notice { shown.append(position) }
-                    text += "\n\nKERN_PROCARGS2 arguments (values that look like secrets are masked, best effort; the environment is never read):\n"
-                    text += window.text
-                } else {
-                    text += "\n\nKERN_PROCARGS2 arguments: not readable for this process."
-                }
-            }
-            return ToolStandard.withNotices(shown, text)
+            let window = ToolStandard.window(
+                of: listing, characterOffset: characterOffset, maxCharacters: size, label: "Arguments")
+            return ToolStandard.withNotices(
+                arguments.notices + [window.notice].compactMap { $0 },
+                header
+                    + "\n\nArguments (values that look like secrets read \(ProcessArguments.redacted); a secret in an unusual form may still show):\n"
+                    + window.text)
         }
         return SystemReply(text, objects: [TouchedObject(name: name, identifier: String(pid))])
     }

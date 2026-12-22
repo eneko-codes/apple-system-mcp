@@ -10,6 +10,10 @@ Not affiliated with or endorsed by Apple Inc.
 
 Every field carries the name of the C structure member, sysctl name or dictionary key it was read from (`pbsi_comm`, `pti_resident_size`, `ri_phys_footprint`, `free_count`, `ifi_ibytes`, `f_bavail`, `Current Capacity`, `AssertType`), with the system's own value and unit. The server computes nothing: no percentage, no rate, no "memory in use".
 
+A result explains its own fields. `units` groups the fields it holds by unit (bytes, Mach ticks, nanojoules, blocks of `f_bsize` bytes), and `meanings` puts words to the codes and flags it holds, such as protocol 6 for TCP. Both name only fields present in that result; a field whose unit no Apple source states is left out of `units`.
+
+What a result lacks is said before the data: rows left out, fields macOS withholds and whose process it is, and, for an empty listing, what was searched. A reading that fails inside a larger result shows `not readable` or `not published by this Mac` in its place. A `pid` or `parent_pid` that names no process is an error.
+
 A process is never shown by its pid alone: `process_name` (the executable's file name, or `pbsi_comm` when the path is unreadable) stands beside every pid, and `parent_process_name` beside the parent's.
 
 Every result holds `timestamp`, `mach_continuous_time` and `mach_timebase_info`. Counters are cumulative, so a rate is two readings compared: call a tool twice, subtract the counters and divide by the difference of the two `mach_continuous_time` values converted with `mach_timebase_info` (nanoseconds = ticks × `numer` / `denom`). CPU times in libproc (`pti_total_user`, `ri_user_time`) are Mach ticks; the per-core ticks of `system_get_overview` are 32-bit counters that wrap, each core on its own.
@@ -21,7 +25,8 @@ Every result holds `timestamp`, `mach_continuous_time` and `mach_timebase_info`.
 | `system_status` | That the server runs and how many processes it can see and read. |
 | `system_get_overview` | sysctl, `host_processor_info`, `host_statistics64`, `host_page_size` and `getloadavg`: version, boot time, chip, per-core ticks, every `vm_statistics64` field, swap, memory pressure level, load. |
 | `system_list_processes` | `proc_listallpids`, `PROC_PIDT_SHORTBSDINFO`, `PROC_PIDTASKINFO`, `proc_pid_rusage`: the `pbsi_*` fields, path, process and parent names, owner name and the raw `pti_*` and `ri_*` counters. Filters `name_contains`, `user`, `parent_pid`; sort by `cpu_time`, `memory`, `name` or `pid`. |
-| `system_get_process` | One pid: every `pbi_*`, `pti_*` and `ri_*` field, working directory, descriptor count, named child pids, and with `include_arguments` the command line (`KERN_PROCARGS2`) with likely secrets masked. |
+| `system_get_process` | One pid: every `pbi_*`, `pti_*` and `ri_*` field, working directory, descriptor count and named child pids. |
+| `system_get_process_arguments` | One pid: the command line (`KERN_PROCARGS2`) with likely secrets masked. |
 | `system_list_network` | `NET_RT_IFLIST2` (`if_msghdr2`), `IFMIB_IFDATA` (the 64-bit `if_data64`) and `getifaddrs`. Down or idle interfaces only with `include_inactive`. |
 | `system_list_volumes` | `getfsstat` with `MNT_NOWAIT`: every `statfs` field. System mounts only with `include_hidden`. |
 | `system_list_connections` | `PROC_PIDLISTFDS` and `PROC_PIDFDSOCKETINFO`: sockets with the owning pid and its name. Filters `state`, `protocol`, `pid`, `port`. |
@@ -36,7 +41,7 @@ Every tool only reads, and each is its own permission switch in Claude. Listings
 
 ## Command-line arguments
 
-`system_get_process` with `include_arguments` returns the arguments of one process of your own user, and a command line often holds secrets. The masking is best effort and never a guarantee: it replaces with `<redacted>`
+`system_get_process_arguments` returns the arguments of one process of your own user, and a command line often holds secrets. It is a tool of its own so that it can be switched off alone. The masking is best effort and never a guarantee: it replaces with `<redacted>`
 
 - the value of a flag or variable whose name holds a secret word (`token`, `secret`, `password`, `passwd`, `passphrase`, `key`, `pass`, `pwd`, `auth`, `cookie` and similar), as `--password x`, `--password=x`, `API_KEY=x` or `-Dpassword=x`;
 - Authorization, cookie and API-key headers, as `-H "Authorization: Bearer …"` or `--header=…`;
@@ -49,7 +54,7 @@ A secret in any other form, such as a bare password in a position no flag names,
 
 ## What it can reach
 
-It reads the machine and asks macOS for no permission: no dialog appears at any time. macOS lets an ordinary process list every process with its name, path, owner and parent, but read the CPU, memory, descriptors and sockets only of processes owned by the same user; for the others the `pti_*` and `ri_*` fields are absent, the result says how many rows are affected, and `system_status` reports the split. It writes only its own log.
+It reads the machine and asks macOS for no permission: no dialog appears at any time. macOS lets an ordinary process list every process with its name, path, owner and parent, but read the CPU, memory, descriptors and sockets only of processes owned by the same user; for the others the `pti_*` and `ri_*` fields are absent, the result says which process or how many rows are affected, and `system_status` reports the split. It writes only its own log.
 
 ## Why it is outside the App Sandbox
 
@@ -79,11 +84,12 @@ The tests run against an in-memory double of the machine. A small suite reads on
 - **The masking of arguments is best effort**, as described above.
 - **No CPU frequency.** `hw.cpufrequency` is empty on Apple silicon.
 - **No per-process network traffic and no GPU figures.**
+- **Energy is per process only.** `system_get_process` passes through the kernel's own counters (`ri_energy_nj`, `ri_billed_energy` and similar, in nanojoules). There is no figure for the whole machine.
 - **A pid is a moment in time.** Pids are reused. Use a pid right after listing it.
 - **Rates are yours to take**, from two readings.
 - **Each page is a new reading**, so a row can move between two pages when processes are ordered by CPU time. Order by pid or name to see each process exactly once.
 - **A process holding very many power assertions** is one row of `system_list_power_assertions` and cannot be split. The name an app gives an assertion is passed through as the system publishes it.
-- **Not offered:** thread lists, open-file paths, memory regions, the process environment, sensors, GPU and energy figures, and anything that stops or changes a process.
+- **Not offered:** thread lists, open-file paths, memory regions, the process environment, sensors, GPU figures, and anything that stops or changes a process.
 
 ## Licence
 

@@ -5,6 +5,7 @@ public enum ToolError: Error, Equatable {
     case badArgument(name: String, reason: String)
     case unknownTool(String)
     case processNotFound(pid: Int32)
+    case argumentsWithheld(pid: Int32, name: String, owner: String)
     case systemFailure(function: String, code: Int32)
     case timedOut(seconds: Int)
     case unknownArgument(name: String, tool: String, taken: [String])
@@ -12,6 +13,8 @@ public enum ToolError: Error, Equatable {
     public var objects: [TouchedObject] {
         switch self {
         case .processNotFound(let pid): return [TouchedObject(name: "pid \(pid)", identifier: String(pid))]
+        case .argumentsWithheld(let pid, let name, _):
+            return [TouchedObject(name: name, identifier: String(pid))]
         default: return []
         }
     }
@@ -48,6 +51,9 @@ public enum ToolError: Error, Equatable {
                 Process ids are reused and go stale quickly: the process may have exited \
                 since system_list_processes listed it. List again and use the pid it shows now.
                 """
+
+        case .argumentsWithheld(let pid, let name, let owner):
+            return SystemTools.unreadable("the arguments", of: "\(name) (pid \(pid))", ownedBy: owner)
 
         case .systemFailure(let function, let code):
             return """

@@ -63,6 +63,8 @@ extension SystemTools {
         }
         return paged(
             shown, page: page, things: "volumes", notices: notices,
+            empty: includeHidden
+                ? "macOS reported no mounted volume." : "No volume is mounted besides the system-internal ones.",
             object: { $0[Field.mountPoint]?.stringValue.map { TouchedObject(name: $0) } }
         ) {
             render(reading, ["volumes": .array($0.map(Value.object))])
@@ -82,6 +84,7 @@ extension SystemTools {
         }
         return paged(
             devices, page: page, things: "storage drivers", notices: arguments.notices,
+            empty: "macOS published no storage driver with I/O counters.",
             object: { $0[Field.busName]?.stringValue.map { TouchedObject(name: $0) } }
         ) {
             render(reading, ["drivers": .array($0.map(Value.object))])

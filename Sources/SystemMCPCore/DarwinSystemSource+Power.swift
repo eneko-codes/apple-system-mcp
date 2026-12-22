@@ -18,11 +18,13 @@ extension DarwinSystemSource {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
             throw SystemSourceError.callFailed(function: "IOPSCopyPowerSourcesInfo", code: -1)
         }
-        let sources = (IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]) ?? []
+        guard let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else {
+            throw SystemSourceError.callFailed(function: "IOPSCopyPowerSourcesList", code: -1)
+        }
         let descriptions = sources.compactMap { source in
             IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue()
         }
-        var record: Record = [
+        return [
             "IOPSGetProvidingPowerSourceType": IOPSGetProvidingPowerSourceType(blob).map {
                 .string($0.takeUnretainedValue() as String)
             } ?? .null,
@@ -31,16 +33,24 @@ extension DarwinSystemSource {
                 descriptions.map {
                     NativeFields.value(coreFoundation: $0, excluding: Self.isWithheld)
                 }),
+            "IOPMCopyBatteryInfo": .orFailure {
+                var information: Unmanaged<CFArray>?
+                let status = IOPMCopyBatteryInfo(mach_port_t(MACH_PORT_NULL), &information)
+                return NativeFields.value(
+                    coreFoundation: try Self.published(information, status, by: "IOPMCopyBatteryInfo"),
+                    excluding: Self.isWithheld)
+            },
         ]
-        var batteryInfo: Unmanaged<CFArray>?
-        if IOPMCopyBatteryInfo(mach_port_t(MACH_PORT_NULL), &batteryInfo) == kIOReturnSuccess,
-            let info = batteryInfo?.takeRetainedValue()
-        {
-            record["IOPMCopyBatteryInfo"] = NativeFields.value(coreFoundation: info, excluding: Self.isWithheld)
-        } else {
-            record["IOPMCopyBatteryInfo"] = .null
+    }
+
+    private static func published<Reading>(
+        _ reading: Unmanaged<Reading>?, _ status: IOReturn, by function: String
+    ) throws -> Reading {
+        if status == kIOReturnNotFound { throw SystemSourceError.notPublished(function: function) }
+        guard status == kIOReturnSuccess, let reading else {
+            throw SystemSourceError.callFailed(function: function, code: status)
         }
-        return record
+        return reading.takeRetainedValue()
     }
 
     public func powerAdapter() throws -> Record? {
@@ -73,19 +83,26 @@ extension DarwinSystemSource {
     }
 
     public func thermal() throws -> Record {
-        var record: Record = [
-            "ProcessInfo.thermalState": .string(Self.thermalStateName(ProcessInfo.processInfo.thermalState))
+        [
+            "ProcessInfo.thermalState": .string(Self.thermalStateName(ProcessInfo.processInfo.thermalState)),
+            "IOPMGetThermalWarningLevel": .orFailure {
+                var level: UInt32 = 0
+                let status = IOPMGetThermalWarningLevel(&level)
+                if status == kIOReturnNotFound {
+                    throw SystemSourceError.notPublished(function: "IOPMGetThermalWarningLevel")
+                }
+                guard status == kIOReturnSuccess else {
+                    throw SystemSourceError.callFailed(function: "IOPMGetThermalWarningLevel", code: status)
+                }
+                return .int(Int(level))
+            },
+            "IOPMCopyCPUPowerStatus": .orFailure {
+                var limits: Unmanaged<CFDictionary>?
+                let status = IOPMCopyCPUPowerStatus(&limits)
+                return NativeFields.value(
+                    coreFoundation: try Self.published(limits, status, by: "IOPMCopyCPUPowerStatus"))
+            },
         ]
-        var level: UInt32 = 0
-        record["IOPMGetThermalWarningLevel"] =
-            IOPMGetThermalWarningLevel(&level) == kIOReturnSuccess ? .int(Int(level)) : .null
-        var cpuPower: Unmanaged<CFDictionary>?
-        if IOPMCopyCPUPowerStatus(&cpuPower) == kIOReturnSuccess, let status = cpuPower?.takeRetainedValue() {
-            record["IOPMCopyCPUPowerStatus"] = NativeFields.value(coreFoundation: status)
-        } else {
-            record["IOPMCopyCPUPowerStatus"] = .null
-        }
-        return record
     }
 
     static func thermalStateName(_ state: ProcessInfo.ThermalState) -> String {

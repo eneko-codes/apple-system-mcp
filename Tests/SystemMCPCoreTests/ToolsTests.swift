@@ -148,7 +148,7 @@ struct ToolsTests {
         #expect(!DarwinSystemSource.isWithheld("Current Capacity"))
     }
 
-    @Test("A process is read whole, with its owner, its child pids and no arguments unless asked")
+    @Test("A process is read whole, with its owner, its child pids and no arguments")
     func oneProcess() async throws {
         let source = FakeSystemSource {
             $0.processes = [Sample.process(pid: 1, name: "launchd"), Sample.process(pid: 11, name: "kid")]
@@ -166,18 +166,13 @@ struct ToolsTests {
         let children = plain.json["proc_listchildpids"]?.arrayValue?.compactMap(\.objectValue)
         #expect(children?.first?[Field.processName]?.stringValue == "kid")
         #expect(children?.last?[Field.processName] == .null)
-        #expect(!plain.text.contains("KERN_PROCARGS2"))
-
-        let withArguments = await call(
-            ToolCatalog.processName, ["pid": 10, "include_arguments": true], source: source)
-        #expect(withArguments.text.contains("[1] --token\n[2] <redacted>\n[3] --verbose"))
-        #expect(!withArguments.text.contains("abc123"))
+        #expect(!plain.text.contains("--verbose"))
     }
 
     @Test("Child pids are paged with the standard notice")
     func childPage() async {
         let source = FakeSystemSource {
-            $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501]
+            $0.details[10] = ["pbi_pid": 10, "pbi_uid": 501, "ri_phys_footprint": 1]
             $0.children[10] = Array(100..<110)
         }
         let result = await call(ToolCatalog.processName, ["pid": 10, "limit": 4, "offset": 4], source: source)
@@ -194,13 +189,6 @@ struct ToolsTests {
         #expect(outOfRange.isError)
         let missing = await call(ToolCatalog.processName, source: machine)
         #expect(missing.text == ToolError.missingArgument("pid").message)
-    }
-
-    @Test("Arguments of a process the caller cannot read are reported as not readable")
-    func unreadableArguments() async {
-        let source = FakeSystemSource { $0.details[1] = ["pbsi_pid": 1, "pbsi_uid": 0] }
-        let result = await call(ToolCatalog.processName, ["pid": 1, "include_arguments": true], source: source)
-        #expect(result.text.contains("KERN_PROCARGS2 arguments: not readable for this process."))
     }
 
     @Test("Status reports the version, the binary and how many processes it can read")

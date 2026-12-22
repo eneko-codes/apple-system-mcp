@@ -56,7 +56,7 @@ public struct SystemTools: ToolHandler {
             return error.message
         case SystemSourceError.callFailed(let function, let code):
             return ToolError.systemFailure(function: function, code: code).message
-        case SystemSourceError.unexpectedShape(let function):
+        case SystemSourceError.unexpectedShape(let function), SystemSourceError.notPublished(let function):
             return ToolError.systemFailure(function: function, code: -1).message
         default:
             return ToolError.systemFailure(function: "(unknown)", code: -1).message
@@ -76,16 +76,17 @@ public struct SystemTools: ToolHandler {
     }
 
     func render(_ reading: Record, _ fields: Record) -> String {
-        NativeFields.json(.object(reading.merging(fields) { current, _ in current }))
+        NativeFields.json(.object(FieldGuide.explaining(reading.merging(fields) { current, _ in current })))
     }
 
     func paged<Row>(
         _ rows: [Row], page: (limit: Int, offset: Int), things: String, notices: [String],
-        object: (Row) -> TouchedObject?, render: ([Row]) -> String
+        empty: String, object: (Row) -> TouchedObject?, render: ([Row]) -> String
     ) -> SystemReply {
         var shown: [Row] = []
         let text = ToolStandard.page(
-            of: rows, limit: page.limit, offset: page.offset, things: things, notices: notices
+            of: rows, limit: page.limit, offset: page.offset, things: things,
+            notices: notices + (rows.isEmpty ? [empty] : [])
         ) {
             shown = $0
             return render($0)
@@ -108,6 +109,21 @@ public struct SystemTools: ToolHandler {
 
     static func withoutCounters(_ count: Int, of total: Int) -> String {
         "\(count) of \(total) processes belong to other users or to the system; macOS gives an ordinary process none of their pti_* and ri_* counters or sockets, so those fields are absent."
+    }
+
+    static func unreadable(_ what: String, of process: String, ownedBy owner: String) -> String {
+        "macOS did not let this server read \(what) of \(process), owned by \(owner): it gives them only for processes of the same user."
+    }
+
+    static func criteria(_ given: KeyValuePairs<String, String?>) -> String {
+        given.compactMap { name, value in value.map { "\(name)=\(ToolStandard.echo($0))" } }
+            .joined(separator: ", ")
+    }
+
+    func ownerName(of process: Record) -> String {
+        let userID = UInt32(
+            truncatingIfNeeded: process[Field.userID]?.intValue ?? process["pbi_uid"]?.intValue ?? -1)
+        return source.userName(userID: userID) ?? "uid \(userID)"
     }
 
     static func namePrecedes(_ lhs: String, _ rhs: String) -> Bool {

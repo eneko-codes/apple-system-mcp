@@ -71,12 +71,12 @@ struct CatalogueTests {
         }
     }
 
-    @Test("pid is the one required argument, and only on system_get_process")
+    @Test("pid is the one required argument, and only on the tools that read one process")
     func requiredArguments() {
         for tool in ToolCatalog.all() {
             guard case .object(let schema) = tool.inputSchema else { continue }
             let required = schema["required"]?.arrayValue?.compactMap(\.stringValue) ?? []
-            #expect(required == (tool.name == ToolCatalog.processName ? ["pid"] : []))
+            #expect(required == ([ToolCatalog.processName, ToolCatalog.processArgumentsName].contains(tool.name) ? ["pid"] : []))
         }
     }
 
@@ -94,6 +94,7 @@ struct CatalogueTests {
             }
         }
         shipped.append(ToolError.processNotFound(pid: 1).message)
+        shipped.append(ToolError.argumentsWithheld(pid: 1, name: "f", owner: "user").message)
         shipped.append(ToolError.systemFailure(function: "f", code: 1).message)
         for text in shipped {
             #expect(!text.contains("-mcp"), "a shipped string names another server")

@@ -48,7 +48,7 @@ final class FakeSystemSource: SystemSource {
     }
 
     func processDetail(pid: Int32) throws -> Record? { state.withLock { $0.details[pid] } }
-    func childProcessIdentifiers(of pid: Int32) -> [Int32] { state.withLock { $0.children[pid] ?? [] } }
+    func childProcessIdentifiers(of pid: Int32) throws -> [Int32] { state.withLock { $0.children[pid] ?? [] } }
     func arguments(pid: Int32) throws -> [String]? { state.withLock { $0.argumentsByPID[pid] } }
     func userName(userID: UInt32) -> String? { state.withLock { $0.userNames[userID] } }
     func processName(pid: Int32) -> String? {
