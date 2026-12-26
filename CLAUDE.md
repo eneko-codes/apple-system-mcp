@@ -6,9 +6,9 @@ The server only reads. Everything it reads is live state of the machine it runs 
 
 Tests run against fakes: `FakeSystemSource`, an in-memory machine with invented processes, paths and addresses. Never the owner's real process table.
 
-`DarwinSelfTests` is the one narrow exception, because a fake cannot catch a wrong name, a mis-decoded structure or a miscounted buffer. It reads only the test process itself (its own counters, identity, signature, arguments, name and the sockets it opens) and machine-wide totals that carry no names, paths or contents. It must never list another process, read another process's sockets or arguments, or read a volume's name.
+`DarwinSelfTests` is the one narrow exception, because a fake cannot catch a wrong name, a mis-decoded structure or a miscounted buffer. It reads only the test process itself (its own counters, identity, signature, arguments, name and the sockets it opens), machine-wide totals that carry no names, paths or contents, the thermal state, and the network interfaces, to check their byte counters. It must never list another process, read another process's sockets or arguments, or read a volume's name.
 
-Debugging against live data is the owner's call, never yours: ask once, as an explicit choice, saying exactly what you will run, which live data it touches and what it creates. `system_list_processes` names and shows the owner of every running program, `system_list_connections` names the programs listening on ports, `system_get_process_arguments` returns command lines. The battery, the power adapter, the assertions, the scheduled events and the storage drivers and the network configuration are not read by any test either.
+Debugging against live data is the owner's call, never yours: ask once, as an explicit choice, saying exactly what you will run, which live data it touches and what it creates. `system_list_processes` names and shows the owner of every running program, `system_list_connections` names the programs listening on ports, `system_get_process_arguments` returns command lines. The battery, the power adapter, the assertions, the scheduled events and the storage drivers and the network configuration are not read by any test.
 
 The data lives in the kernel, not in files, so `$TMPDIR` is no fixture: a double is the only one.
 

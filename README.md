@@ -85,7 +85,7 @@ swift build --build-tests
 swift test
 ```
 
-The tests run against an in-memory double of the machine. A small suite reads only the test process itself and machine-wide totals, to catch a wrong name, a mis-decoded structure or a miscounted buffer that a double cannot.
+The tests run against an in-memory double of the machine. A small suite reads only the test process itself, machine-wide totals, the thermal state and the interfaces' byte counters, to catch a wrong name, a mis-decoded structure or a miscounted buffer that a double cannot.
 
 ## Known limits
 
